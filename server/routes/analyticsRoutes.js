@@ -16,6 +16,14 @@ export function createAnalyticsRoutes({ db, authMiddleware, analyticsService, ov
     res.json(data);
   });
 
+  router.get('/sessions/:id', authenticate, requirePermission('analytics.view'), (req, res) => {
+    const detail = analyticsService.getSessionDetail(Number(req.params.id), req.auth.user);
+    if (!detail) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Interaction session not found.' });
+    }
+    return res.json(detail);
+  });
+
   router.get('/products', authenticate, requirePermission('products.view'), (req, res) => {
     const data = analyticsService.getProductIntelligence(req.query, req.auth.user);
     res.json(data);

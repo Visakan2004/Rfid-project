@@ -26,8 +26,10 @@ export function FilterBar({
   showDataSource = true,
   showZone = true,
   showPrimaryDateStore = true,
+  showDataSourceInPrimary = false,
   collapsibleAdvanced = false,
   compact = false,
+  clearLabel = 'Reset Filters',
 }) {
   const { filters, updateFilter, resetFilters, catalog } = useFilters();
   const [advancedOpen, setAdvancedOpen] = useState(!collapsibleAdvanced);
@@ -128,7 +130,20 @@ export function FilterBar({
     filters.dressSize,
     filters.dressColor,
     filters.readerId,
+    !showDataSourceInPrimary && filters.dataSource !== 'all' ? filters.dataSource : '',
+  ].filter(Boolean).length;
+
+  const totalActiveCount = [
+    filters.datePreset !== '30d' ? filters.datePreset : '',
+    filters.department,
+    filters.storeId,
     filters.dataSource !== 'all' ? filters.dataSource : '',
+    filters.categoryId,
+    filters.zoneId,
+    filters.dressType,
+    filters.dressSize,
+    filters.dressColor,
+    filters.readerId,
   ].filter(Boolean).length;
 
   const invalidCustomDates =
@@ -248,6 +263,19 @@ export function FilterBar({
                     <option key={s.id} value={s.id}>{s.name}</option>
                   ))}
                 </select>
+
+                {showDataSource && showDataSourceInPrimary && (
+                  <select
+                    aria-label="Filter by data source"
+                    value={filters.dataSource}
+                    onChange={(e) => updateFilter({ dataSource: e.target.value })}
+                    className={selectCls}
+                  >
+                    <option value="all">Source: All Events</option>
+                    <option value="live">Live Hardware Only</option>
+                    <option value="simulated">Simulated Only</option>
+                  </select>
+                )}
               </>
             )}
 
@@ -313,7 +341,7 @@ export function FilterBar({
                     {filteredReaders.map((r) => <option key={r.id} value={r.id}>{r.reader_code} — {r.name}</option>)}
                   </select>
                 )}
-                {showDataSource && (
+                {showDataSource && !showDataSourceInPrimary && (
                   <select aria-label="Filter by data source" value={filters.dataSource} onChange={(e) => updateFilter({ dataSource: e.target.value })} className={selectCls}>
                     <option value="all">Source: All Events</option>
                     <option value="live">Live Hardware Only</option>
@@ -350,9 +378,13 @@ export function FilterBar({
             <button
               type="button"
               onClick={resetFilters}
-              className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#64748B] hover:text-[#2563EB] hover:bg-[#EFF6FF] inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+              className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#64748B] hover:text-[#2563EB] hover:bg-[#EFF6FF] inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{clearLabel}</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[10px] font-semibold">
+                {totalActiveCount}
+              </span>
             </button>
           )}
         </div>
@@ -408,7 +440,7 @@ export function FilterBar({
                     {filteredReaders.map((r) => <option key={r.id} value={r.id}>{r.reader_code} — {r.name}</option>)}
                   </select>
                 )}
-                {showDataSource && (
+                {showDataSource && !showDataSourceInPrimary && (
                   <select aria-label="Filter by data source" value={filters.dataSource} onChange={(e) => updateFilter({ dataSource: e.target.value })} className={selectCls}>
                     <option value="all">Source: All Events</option>
                     <option value="live">Live Hardware Only</option>

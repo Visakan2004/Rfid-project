@@ -343,6 +343,27 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
     assert.equal(zoneRes.status, 200);
     const zoneBody = await zoneRes.json();
     assert.ok(zoneBody.zones.length >= 8);
+
+    // Interaction sessions & session detail event timeline
+    const interRes = await fetch(`${ctx.baseUrl}/api/analytics/interactions?datePreset=30d&pageSize=10`, {
+      headers: { Cookie: cookieHeader(analyst.jar) },
+    });
+    assert.equal(interRes.status, 200);
+    const interBody = await interRes.json();
+    assert.ok(interBody.sessions.items.length > 0 && interBody.sessions.items.length <= 10);
+    const firstSession = interBody.sessions.items[0];
+    assert.ok(firstSession.store_code);
+    const detailRes = await fetch(`${ctx.baseUrl}/api/analytics/sessions/${firstSession.id}`, {
+      headers: { Cookie: cookieHeader(analyst.jar) },
+    });
+    assert.equal(detailRes.status, 200);
+    const detailBody = await detailRes.json();
+    assert.equal(detailBody.session.id, firstSession.id);
+    assert.ok(Array.isArray(detailBody.timeline));
+    const missingDetail = await fetch(`${ctx.baseUrl}/api/analytics/sessions/99999999`, {
+      headers: { Cookie: cookieHeader(analyst.jar) },
+    });
+    assert.equal(missingDetail.status, 404);
     assert.ok(zoneBody.summary && typeof zoneBody.summary.totalStores === 'number');
     assert.ok(Array.isArray(zoneBody.stores) && zoneBody.stores.length >= 2);
     assert.ok(Array.isArray(zoneBody.storeReaders));

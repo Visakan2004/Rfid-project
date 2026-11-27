@@ -1149,8 +1149,11 @@ export function createAnalyticsService(db) {
              COALESCE(p.size, p.dress_size) AS size,
              COALESCE(p.color, p.dress_color) AS color,
              p.dress_type, p.dress_size, p.dress_color,
-             t.epc AS tag_epc, st.name AS store_name, z.name AS zone_name,
-             pz.name AS previous_zone_name, r.reader_code, r.name AS reader_name
+             t.epc AS tag_epc, st.name AS store_name, st.code AS store_code,
+             z.name AS zone_name, z.code AS zone_code,
+             pz.name AS previous_zone_name, pz.code AS previous_zone_code,
+             r.reader_code, r.name AS reader_name,
+             pt.transaction_ref AS pos_ref, pt.purchased_at AS pos_purchased_at
       FROM interaction_sessions s
       JOIN products p ON p.id = s.product_id
       JOIN product_categories c ON c.id = p.category_id
@@ -1159,6 +1162,7 @@ export function createAnalyticsService(db) {
       LEFT JOIN store_zones z ON z.id = s.store_zone_id
       LEFT JOIN store_zones pz ON pz.id = s.previous_zone_id
       LEFT JOIN rfid_readers r ON r.id = s.rfid_reader_id
+      LEFT JOIN pos_transactions pt ON pt.id = s.pos_transaction_id
       WHERE ${fullWhere}
       ORDER BY ${sortCol} ${sortDir}
       LIMIT ? OFFSET ?
@@ -1261,6 +1265,77 @@ export function createAnalyticsService(db) {
       repeatProducts,
       dailyTrends,
       funnel,
+    };
+  }
+
+  function getSessionDetail(sessionId, authUser) {
+    if (!Number.isInteger(sessionId) || sessionId <= 0) return null;
+    const scope = applyUserStoreScope({}, authUser);
+
+    const session = db.prepare(`
+      SELECT s.*, p.name AS product_name, p.sku AS product_sku, p.image_url AS product_image_url,
+             COALESCE(NULLIF(p.department, ''), c.department, 'women') AS department,
+             c.name AS category_name,
+             COALESCE(NULLIF(p.subcategory, ''), p.dress_type) AS subcategory,
+             COALESCE(p.size, p.dress_size) AS size,
+             COALESCE(p.color, p.dress_color) AS color,
+             p.garment_type, p.style, p.barcode,
+             t.epc AS tag_epc, st.name AS store_name, st.code AS store_code, st.timezone AS store_timezone,
+             z.name AS zone_name, z.code AS zone_code, z.zone_type AS zone_type,
+             pz.name AS previous_zone_name, pz.code AS previous_zone_code,
+             r.reader_code, r.name AS reader_name,
+             pt.transaction_ref AS pos_ref, pt.purchased_at AS pos_purchased_at, pt.amount AS pos_amount, pt.quantity AS pos_quantity
+      FROM interaction_sessions s
+      JOIN products p ON p.id = s.product_id
+      JOIN product_categories c ON c.id = p.category_id
+      LEFT JOIN rfid_tags t ON t.id = s.rfid_tag_id
+      LEFT JOIN stores st ON st.id = s.store_id
+      LEFT JOIN store_zones z ON z.id = s.store_zone_id
+      LEFT JOIN store_zones pz ON pz.id = s.previous_zone_id
+      LEFT JOIN rfid_readers r ON r.id = s.rfid_reader_id
+      LEFT JOIN pos_transactions pt ON pt.id = s.pos_transaction_id
+      WHERE s.id = ?
+        ${scope.storeId ? 'AND s.store_id = ?' : ''}
+    `).get(sessionId, ...(scope.storeId ? [scope.storeId] : []));
+
+    if (!session) return null;
+
+    const timeline = db.prepare(`
+      SELECT e.id, e.event_uid, e.tag_epc, e.reader_code, e.rssi, e.antenna_port,
+             e.event_timestamp, e.status, e.source_type, e.pipeline, e.is_simulated,
+             z.code AS zone_code, z.name AS zone_name
+      FROM rfid_events e
+      LEFT JOIN store_zones z ON z.id = e.store_zone_id
+      WHERE e.rfid_tag_id = ?
+        AND e.store_id = ?
+        AND e.event_timestamp >= strftime('%Y-%m-%dT%H:%M:%fZ', datetime(?, '-5 seconds'))
+        AND e.event_timestamp <= strftime('%Y-%m-%dT%H:%M:%fZ', datetime(?, '+5 seconds'))
+        AND e.pipeline = ?
+      ORDER BY e.event_timestamp ASC, e.id ASC
+      LIMIT 60
+    `).all(
+      session.rfid_tag_id,
+      session.store_id,
+      session.first_detected_at,
+      session.last_detected_at,
+      session.pipeline || 'synthetic'
+    );
+
+    const signalLossEvents = db.prepare(`
+      SELECT id, last_successful_detection_at, inferred_signal_loss_start_at, signal_loss_confirmed_at,
+             missing_duration_sec, threshold_sec, status
+      FROM signal_loss_events
+      WHERE rfid_tag_id = ? AND store_id = ?
+        AND last_successful_detection_at >= strftime('%Y-%m-%dT%H:%M:%fZ', datetime(?, '-60 seconds'))
+        AND last_successful_detection_at <= strftime('%Y-%m-%dT%H:%M:%fZ', datetime(?, '+300 seconds'))
+      ORDER BY last_successful_detection_at ASC
+      LIMIT 10
+    `).all(session.rfid_tag_id, session.store_id, session.first_detected_at, session.last_detected_at);
+
+    return {
+      session,
+      timeline,
+      signalLossEvents,
     };
   }
 
@@ -1848,6 +1923,7 @@ export function createAnalyticsService(db) {
     applyUserStoreScope,
     getExecutiveDashboard,
     getInteractionAnalytics,
+    getSessionDetail,
     getProductIntelligence,
     getStoreZoneIntelligence,
     getBusinessIntelligence,

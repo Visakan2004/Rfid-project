@@ -278,6 +278,7 @@ export function HorizontalBarChart({
   multiColor = false,
   height = 240,
   onBarClick = null,
+  tooltipMeta = null,
 }) {
   if (!labels?.length) {
     return <EmptyState compact title="No ranking data" description="No product interactions matched the selected filters." />;
@@ -300,7 +301,7 @@ export function HorizontalBarChart({
               data: values,
               backgroundColor: barBackgrounds,
               borderRadius: 4,
-              barThickness: 16,
+              barThickness: labels.length > 6 ? 13 : 16,
             },
           ],
         }}
@@ -324,7 +325,20 @@ export function HorizontalBarChart({
             : undefined,
           plugins: {
             legend: { display: false },
-            tooltip: { backgroundColor: '#172033', padding: 10, cornerRadius: 8 },
+            tooltip: {
+              backgroundColor: '#172033',
+              padding: 10,
+              cornerRadius: 8,
+              callbacks: tooltipMeta
+                ? {
+                    label: (ctx) => {
+                      const val = ctx.parsed?.x ?? 0;
+                      const meta = tooltipMeta[ctx.dataIndex];
+                      return meta ? ` ${label}: ${val} · ${meta}` : ` ${label}: ${val}`;
+                    },
+                  }
+                : undefined,
+            },
           },
           scales: {
             x: {
@@ -337,7 +351,7 @@ export function HorizontalBarChart({
             y: {
               border: { display: false },
               grid: { display: false },
-              ticks: { font: BASE_FONT, color: '#172033' },
+              ticks: { font: BASE_FONT, color: '#172033', autoSkip: false },
             },
           },
         }}

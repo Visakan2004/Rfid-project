@@ -29,6 +29,7 @@ export function DataTable({
   enableColumnToggle = true,
   onRowClick = null,
   toolbarExtra = null,
+  compact = false,
 }) {
   const [localSortKey, setLocalSortKey] = useState(null);
   const [localSortDir, setLocalSortDir] = useState('asc');
@@ -198,7 +199,7 @@ export function DataTable({
                   return (
                     <th
                       key={col.key}
-                      className={`px-4 py-3 text-[12px] font-semibold text-[#64748B] whitespace-nowrap ${
+                      className={`${compact ? 'px-2.5 py-2 text-[11.5px]' : 'px-4 py-3 text-[12px]'} font-semibold text-[#64748B] whitespace-nowrap ${
                         col.align === 'right' ? 'text-right' : ''
                       }`}
                     >
@@ -229,7 +230,7 @@ export function DataTable({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F1F5F9] text-[13px]">
+            <tbody className={`divide-y divide-[#F1F5F9] ${compact ? 'text-[12.5px]' : 'text-[13px]'}`}>
               {displayRows.map((row, idx) => (
                 <tr
                   key={row.id ?? idx}
@@ -241,7 +242,7 @@ export function DataTable({
                   {visibleColumns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-4 py-3.5 text-[#172033] align-middle ${
+                      className={`${compact ? 'px-2.5 py-2' : 'px-4 py-3.5'} text-[#172033] align-middle ${
                         col.align === 'right' ? 'text-right tabular-nums' : ''
                       } ${col.className || ''}`}
                     >
