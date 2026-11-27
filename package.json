@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Enterprise RFID-Based Customer Interaction Analytics System",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "description": "Enterprise RFID-Based Product Interaction Analytics System",
   "scripts": {
     "dev": "node server/index.js",
     "dev:client": "vite",
