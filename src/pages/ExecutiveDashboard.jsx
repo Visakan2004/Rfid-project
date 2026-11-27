@@ -3,22 +3,27 @@ import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  CheckCircle2,
   Clock,
   Download,
   ExternalLink,
+  HelpCircle,
   Info,
   Layers,
   RadioTower,
   RefreshCw,
-  Repeat,
   RotateCcw,
   Shirt,
+  ShoppingBag,
+  Sparkles,
+  Tag,
   WifiOff,
 } from 'lucide-react';
 import { apiRequest, buildQuery } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFilters } from '../context/FilterContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { useWebSocket } from '../context/WebSocketContext.jsx';
 import DressDetailDrawer from '../components/DressDetailDrawer.jsx';
 import {
   Button,
@@ -41,13 +46,20 @@ import {
   VerticalBarChart,
 } from '../components/Charts.jsx';
 
-const PRIMARY_KPI_IDS = ['total_sessions', 'unique_dresses', 'avg_duration', 'repeat_rate'];
+const PRIMARY_KPI_IDS = ['total_tagged_garments', 'unique_dresses', 'total_sessions', 'avg_duration'];
 
 const KPI_META = {
-  total_sessions: { icon: Layers, label: 'Total Interaction Sessions', path: '/analytics/overview' },
-  unique_dresses: { icon: Shirt, label: 'Unique Products Interacted', path: '/analytics/preferences' },
+  total_tagged_garments: { icon: Tag, label: 'Total Tagged Garments', path: '/admin/products' },
+  unique_dresses: { icon: Shirt, label: 'Unique Products Detected', path: '/analytics/preferences' },
+  total_sessions: { icon: Layers, label: 'Qualified Product Interactions', path: '/analytics/overview' },
   avg_duration: { icon: Clock, label: 'Average Interaction Duration', path: '/analytics/duration' },
-  repeat_rate: { icon: Repeat, label: 'Repeat Engagement Rate', path: '/analytics/repeat' },
+};
+
+const OUTCOME_META = {
+  sold_items: { icon: ShoppingBag, path: '/analytics/sessions?outcome=SOLD', dot: 'online' },
+  tried_items: { icon: Sparkles, path: '/analytics/sessions?outcome=TRIED', dot: null },
+  returned_items: { icon: RotateCcw, path: '/analytics/sessions?outcome=RETURNED', dot: 'warning' },
+  unclassified_items: { icon: HelpCircle, path: '/analytics/sessions?outcome=UNCLASSIFIED', dot: null },
 };
 
 function capDonutSegments(items = [], maxSegments = 5) {
@@ -64,6 +76,7 @@ export default function ExecutiveDashboard() {
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const { filters, updateFilter, resetFilters, catalog } = useFilters();
+  const { status: wsStatus, subscribe } = useWebSocket();
   const toast = useToast();
 
   const [data, setData] = useState(null);
@@ -76,7 +89,6 @@ export default function ExecutiveDashboard() {
   const [trendView, setTrendView] = useState('overall');
   const [donutMode, setDonutMode] = useState('engagement');
   const [selectedDressId, setSelectedDressId] = useState(null);
-  const [wsConnected, setWsConnected] = useState(false);
 
   const loadDashboard = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -99,23 +111,13 @@ export default function ExecutiveDashboard() {
   }, [loadDashboard]);
 
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
-    ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
-    ws.onerror = () => setWsConnected(false);
-    ws.onmessage = (msg) => {
-      try {
-        const parsed = JSON.parse(msg.data);
-        if (parsed.type === 'rfid:reader_status') {
-          loadDashboard(true);
-        }
-      } catch {
-        // ignore ws parse error
-      }
+    const unsub1 = subscribe('rfid:reader_status', () => loadDashboard(true));
+    const unsub2 = subscribe('simulation:state', () => loadDashboard(true));
+    return () => {
+      unsub1();
+      unsub2();
     };
-    return () => ws.close();
-  }, [loadDashboard]);
+  }, [subscribe, loadDashboard]);
 
   async function handleQuickExport() {
     setExporting(true);
@@ -142,7 +144,11 @@ export default function ExecutiveDashboard() {
     }
   }
 
-  const primaryKpis = (data?.kpis || []).filter((k) => PRIMARY_KPI_IDS.includes(k.id));
+  const primaryKpis = PRIMARY_KPI_IDS
+    .map((id) => (data?.kpis || []).find((k) => k.id === id))
+    .filter(Boolean);
+  const outcomeKpis = data?.outcomeKpis || [];
+  const recentEvents = data?.recentEvents || [];
   const sparklineData = (data?.charts?.interactionTrend?.daily || []).slice(-10).map((d) => d.sessions);
   const totalSessions = data?.dataNotice?.totalSessionsCount ?? 0;
   const avail = data?.dataNotice?.dataAvailability || {};
@@ -184,7 +190,7 @@ export default function ExecutiveDashboard() {
         ? ['#60A5FA', '#2563EB', '#1D4ED8']
         : ['#2563EB', '#0D9488', '#3B82F6', '#F59E0B', '#0284C7', '#94A3B8'];
 
-  const readerStatusCounts = data?.charts?.readerStatus || { online: 0, warning: 0, offline: 0, unknown: 0 };
+  const readerStatusCounts = data?.charts?.readerStatus || { online: 0, simulated: 0, warning: 0, offline: 0, disconnected: 0, unknown: 0 };
   const totalConfiguredReaders = Object.values(readerStatusCounts).reduce((a, b) => a + b, 0);
 
   function renderDiagnosticAction() {
@@ -230,17 +236,27 @@ export default function ExecutiveDashboard() {
       {/* 1. Compact Page Header and Global Filters */}
       <PageHeader
         title="Executive Overview"
-        subtitle="Customer garment interactions, top products, store zones, and boutique peak hours."
+        subtitle="Garment interaction telemetry, zone activity, evidence-based outcomes, and reader health."
         badge={
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-              wsConnected
-                ? 'bg-emerald-50 text-[#16A34A] border-emerald-200'
-                : 'bg-white text-[#64748B] border-[#E2E8F0]'
+              wsStatus === 'connected'
+                ? 'bg-emerald-50 text-[#15803D] border-emerald-200'
+                : wsStatus === 'connecting'
+                  ? 'bg-amber-50 text-[#B45309] border-amber-200'
+                  : 'bg-red-50 text-[#DC2626] border-red-200'
             }`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${wsConnected ? 'bg-[#16A34A] animate-pulse' : 'bg-[#94A3B8]'}`} />
-            {wsConnected ? 'Live Stream' : 'Connected'}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                wsStatus === 'connected'
+                  ? 'bg-[#16A34A]'
+                  : wsStatus === 'connecting'
+                    ? 'bg-[#F59E0B]'
+                    : 'bg-[#EF4444]'
+              }`}
+            />
+            {wsStatus === 'connected' ? 'Live Stream Connected' : wsStatus === 'connecting' ? 'Connecting' : 'Disconnected'}
           </span>
         }
         actions={
@@ -339,8 +355,8 @@ export default function ExecutiveDashboard() {
             </div>
           </div>
 
-          {/* 2. Four Primary KPI Cards */}
-          <section aria-label="Primary Key Performance Indicators">
+          {/* 2. Four Primary KPI Cards & Four Outcome KPI Cards */}
+          <section aria-label="Primary Key Performance Indicators" className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
               {primaryKpis.map((kpi) => {
                 const meta = KPI_META[kpi.id] || { icon: Activity, label: kpi.title, path: '/analytics/overview' };
@@ -361,6 +377,29 @@ export default function ExecutiveDashboard() {
                 );
               })}
             </div>
+
+            {outcomeKpis.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch" aria-label="Interaction Outcomes">
+                {outcomeKpis.map((kpi) => {
+                  const meta = OUTCOME_META[kpi.id] || { icon: CheckCircle2, path: '/analytics/sessions', dot: null };
+                  return (
+                    <KpiCard
+                      key={kpi.id}
+                      title={kpi.title}
+                      value={kpi.value}
+                      subValue={kpi.definition}
+                      changePct={kpi.changePct}
+                      unit={kpi.unit}
+                      tooltip={kpi.definition}
+                      icon={meta.icon}
+                      statusDot={meta.dot}
+                      comparisonUnavailableText={totalSessions === 0 ? 'No prior data in range' : 'Comparison unavailable'}
+                      onClick={() => navigate(meta.path)}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Compact Empty State when zero qualifying sessions (avoids 5 oversized blank charts) */}
@@ -385,9 +424,9 @@ export default function ExecutiveDashboard() {
             />
           ) : (
             <>
-              {/* 3. Customer Engagement Trend */}
+              {/* 3. Product Engagement Trend */}
               <ChartCard
-                title="Customer Engagement Trend"
+                title="Product Engagement Trend"
                 subtitle={
                   trendView === 'departments'
                     ? "Daily qualified sessions split across Women's Wear and Men's Wear"
@@ -665,32 +704,93 @@ export default function ExecutiveDashboard() {
             </>
           )}
 
-          {/* 8. Compact RFID System Health */}
-          <section aria-label="RFID System Health">
-            <div className="bg-white border border-[#E2E8F0] rounded-xl px-5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
-                  <RadioTower className="w-4 h-4" aria-hidden="true" />
+          {/* 8. Recent RFID Events & Reader Health */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+            <Card
+              className="xl:col-span-7"
+              title="Recent RFID Events"
+              subtitle="Latest valid detections with pipeline provenance (Simulated vs Physical)"
+              action={
+                <Button variant="ghost" size="sm" onClick={() => navigate('/rfid/events')}>
+                  Full Event Log <ExternalLink className="w-3.5 h-3.5" />
+                </Button>
+              }
+            >
+              {recentEvents.length === 0 ? (
+                <EmptyState compact title="No recent RFID events" description="No valid RFID detections recorded in this filter scope." />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[12px]">
+                    <thead>
+                      <tr className="border-b border-[#E2E8F0] text-[#64748B]">
+                        <th className="py-2 pr-3 font-semibold">Timestamp</th>
+                        <th className="py-2 pr-3 font-semibold">Garment / EPC</th>
+                        <th className="py-2 pr-3 font-semibold">Zone</th>
+                        <th className="py-2 pr-3 font-semibold">Reader</th>
+                        <th className="py-2 font-semibold text-right">Source</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F5F9]">
+                      {recentEvents.slice(0, 8).map((ev) => (
+                        <tr key={ev.id} className="hover:bg-[#F8FAFC]">
+                          <td className="py-2 pr-3 font-mono text-[11px] text-[#64748B] whitespace-nowrap">
+                            {ev.event_timestamp?.slice(0, 19).replace('T', ' ')}
+                          </td>
+                          <td className="py-2 pr-3 min-w-0">
+                            <div className="font-medium text-[#172033] truncate max-w-[200px]">{ev.product_name || ev.tag_epc}</div>
+                            <div className="text-[11px] font-mono text-[#94A3B8]">{ev.tag_epc}</div>
+                          </td>
+                          <td className="py-2 pr-3 text-[#475569] whitespace-nowrap">
+                            {ev.zone_code ? `${ev.zone_code} — ${ev.zone_name}` : ev.zone_name || '—'}
+                          </td>
+                          <td className="py-2 pr-3 font-mono text-[11px] text-[#475569] whitespace-nowrap">{ev.reader_code}</td>
+                          <td className="py-2 text-right whitespace-nowrap">
+                            <StatusBadge
+                              status={ev.pipeline === 'physical' ? 'online' : 'simulated'}
+                              label={ev.data_source_label || (ev.is_simulated ? 'SIMULATED' : 'PHYSICAL')}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="min-w-0">
-                  <h2 className="text-[13.5px] font-semibold text-[#172033]">RFID System Health</h2>
-                  <p className="text-[12px] text-[#64748B] truncate">
-                    {totalConfiguredReaders} configured readers across instrumented zones •{' '}
-                    {avail.liveSessionsInDb > 0 ? `${avail.liveSessionsInDb} live sessions` : 'Simulator hardware active (0 live hardware sessions)'}
-                  </p>
-                </div>
-              </div>
+              )}
+            </Card>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <StatusBadge status="online" label={`${readerStatusCounts.online} Online`} />
-                <StatusBadge status="warning" label={`${readerStatusCounts.warning} Warning`} />
-                <StatusBadge status="offline" label={`${readerStatusCounts.offline} Offline`} />
-                <Button variant="secondary" size="sm" onClick={() => navigate('/rfid/health')}>
+            <Card
+              className="xl:col-span-5"
+              title="RFID Reader Health"
+              subtitle={`${totalConfiguredReaders} configured readers across synthetic & physical pipelines`}
+              action={
+                <Button variant="secondary" size="sm" onClick={() => navigate('/rfid/readers')}>
                   Inspect Fleet <ExternalLink className="w-3.5 h-3.5" />
                 </Button>
+              }
+            >
+              <div className="flex flex-wrap items-center gap-2 mb-4">
+                <StatusBadge status="online" label={`${readerStatusCounts.online || 0} Online`} />
+                <StatusBadge status="simulated" label={`${readerStatusCounts.simulated || 0} Simulated`} />
+                <StatusBadge status="offline" label={`${readerStatusCounts.offline || 0} Offline`} />
+                <StatusBadge status="disconnected" label={`${readerStatusCounts.disconnected || 0} Disconnected`} />
+                <StatusBadge status="unknown" label={`${readerStatusCounts.unknown || 0} Unknown`} />
               </div>
-            </div>
-          </section>
+
+              <div className="divide-y divide-[#F1F5F9]">
+                {(data.charts.readers || []).slice(0, 6).map((r) => (
+                  <div key={r.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-[#172033] truncate">{r.name}</div>
+                      <div className="text-[11px] text-[#64748B] truncate">
+                        <span className="font-mono">{r.reader_code}</span> • {r.zone_code ? `${r.zone_code} ${r.zone_name}` : r.zone_name || 'Multi-zone'}
+                      </div>
+                    </div>
+                    <StatusBadge status={r.status} label={r.status} />
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
         </div>
       )}
 

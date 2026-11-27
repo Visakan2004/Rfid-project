@@ -101,7 +101,7 @@ export default function ProductIntelligencePage({ mode = 'performance' }) {
   const meta = {
     performance: { title: 'Product Performance', subtitle: "Evaluate Men's Wear & Women's Wear interaction volume, dwell duration, and category trends." },
     sizes: { title: 'Fashion Size Analysis', subtitle: "Aggregated RFID interaction engagement across Men's & Women's stocked sizes." },
-    colours: { title: 'Colour & Category Analysis', subtitle: 'Compare customer engagement across colourways, categories, and silhouettes.' },
+    colours: { title: 'Colour & Category Analysis', subtitle: 'Compare garment engagement across colourways, categories, and silhouettes.' },
     'most-interacted': { title: 'Most Interacted Products', subtitle: 'Top fashion SKUs attracting the highest interaction session counts.' },
     'least-interacted': { title: 'Least Interacted Products', subtitle: 'Lowest-engaged SKUs requiring merchandising or zone placement review.' },
     compare: { title: 'Product Comparison', subtitle: 'Compare engagement volume, duration, and share across 2–4 fashion SKUs.' },

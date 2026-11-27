@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { FilterProvider } from './context/FilterContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
+import { WebSocketProvider } from './context/WebSocketContext.jsx';
 import Layout from './components/Layout.jsx';
 import { NoPermissionState, SkeletonDashboard } from './components/ui.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -67,6 +68,7 @@ export default function App() {
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
+          <WebSocketProvider>
           <FilterProvider>
             <Routes>
               <Route path="/login" element={<PublicOnlyLogin />} />
@@ -76,15 +78,19 @@ export default function App() {
               <Route path="/live" element={<ProtectedShell perm="rfid.view"><LiveActivityPage /></ProtectedShell>} />
               <Route path="/kpis" element={<ProtectedShell perm="dashboard.view"><KpisPage /></ProtectedShell>} />
 
-              {/* 2. RFID Management */}
+              {/* 2. RFID Monitoring */}
               <Route path="/rfid/readers" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="readers" /></ProtectedShell>} />
+              <Route path="/rfid/virtual-readers" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="virtual" /></ProtectedShell>} />
               <Route path="/rfid/tags" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="tags" /></ProtectedShell>} />
               <Route path="/rfid/events" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="events" /></ProtectedShell>} />
+              <Route path="/rfid/signal-loss" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="signal-loss" /></ProtectedShell>} />
+              <Route path="/rfid/simulation" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="simulation" /></ProtectedShell>} />
+              <Route path="/rfid/physical" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="physical" /></ProtectedShell>} />
               <Route path="/rfid/health" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="health" /></ProtectedShell>} />
               <Route path="/rfid/config" element={<ProtectedShell perm="rfid.manage"><RfidManagementPage mode="config" /></ProtectedShell>} />
               <Route path="/rfid/status" element={<ProtectedShell perm="rfid.view"><RfidManagementPage mode="status" /></ProtectedShell>} />
 
-              {/* 3. Customer Analysis (7 focused analytical areas) */}
+              {/* 3. Product Interactions (7 focused garment analytical areas) */}
               <Route path="/analytics/overview" element={<ProtectedShell perm="analytics.view"><InteractionAnalyticsPage mode="overview" /></ProtectedShell>} />
               <Route path="/analytics/preferences" element={<ProtectedShell perm="analytics.view"><InteractionAnalyticsPage mode="preferences" /></ProtectedShell>} />
               <Route path="/analytics/sessions" element={<ProtectedShell perm="analytics.view"><InteractionAnalyticsPage mode="sessions" /></ProtectedShell>} />
@@ -133,6 +139,7 @@ export default function App() {
               <Route path="/reports/product" element={<ProtectedShell perm="reports.view"><ReportsPage mode="product" /></ProtectedShell>} />
               <Route path="/reports/store" element={<ProtectedShell perm="reports.view"><ReportsPage mode="store" /></ProtectedShell>} />
               <Route path="/reports/custom" element={<ProtectedShell perm="reports.view"><ReportsPage mode="custom" /></ProtectedShell>} />
+              <Route path="/reports/simulation" element={<ProtectedShell perm="reports.view"><ReportsPage mode="simulation" /></ProtectedShell>} />
               <Route path="/reports/history" element={<ProtectedShell perm="reports.view"><ReportsPage mode="history" /></ProtectedShell>} />
 
               {/* 7. Administration */}
@@ -156,6 +163,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </FilterProvider>
+          </WebSocketProvider>
         </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

@@ -75,10 +75,13 @@ export function createReportService(db, analyticsService, overheadRfidService = 
       monthly_interaction: 'Monthly Fashion Interaction Report',
       product_performance: 'Fashion Product & Category Performance Report',
       department_comparison: "Men's vs Women's Department Comparison Report",
-      zone_performance: 'Boutique Zone Fashion Engagement Report',
+      zone_performance: 'Logical Zone Engagement Report',
       reader_performance: 'RFID Reader Performance Report',
+      rfid_events: 'RFID Detection Events Report',
+      interaction_outcomes: 'Interaction Outcomes Report (SOLD / TRIED / RETURNED / UNCLASSIFIED)',
+      simulation_report: 'Simulation Runs & Pipeline Report',
       duration_report: 'Fashion Interaction Duration Report',
-      peak_hour: 'Peak Fashion Shopping Hour Report',
+      peak_hour: 'Peak Activity Hour Report',
       custom: 'Custom Fashion Analytics Report',
     };
 
@@ -135,6 +138,65 @@ export function createReportService(db, analyticsService, overheadRfidService = 
       rows = readers.map((r) => [
         r.reader_code, r.name, r.model, r.store_name || '-', r.zone_name || '-', r.status,
         r.is_live_hardware ? 'Live Hardware' : 'Simulated', r.total_events, r.last_heartbeat_at || 'Never',
+      ]);
+    } else if (reportType === 'rfid_events') {
+      const scoped = analyticsService.applyUserStoreScope(filters, authUser);
+      const clauses = ['e.event_timestamp >= ?', 'e.event_timestamp <= ?'];
+      const params = [exec.range.startIso, exec.range.endIso];
+      if (scoped.storeId) {
+        clauses.push('e.store_id = ?');
+        params.push(scoped.storeId);
+      }
+      if (scoped.zoneId) {
+        clauses.push('e.store_zone_id = ?');
+        params.push(scoped.zoneId);
+      }
+      if (scoped.dataSource === 'simulated') {
+        clauses.push("e.pipeline = 'synthetic'");
+      } else if (scoped.dataSource === 'live' || scoped.dataSource === 'physical') {
+        clauses.push("e.pipeline = 'physical'");
+      }
+      const evRows = db.prepare(`
+        SELECT e.event_uid, e.tag_epc, e.reader_code, e.event_type, e.status, e.rssi,
+               e.event_timestamp, e.data_source_label,
+               COALESCE(p.sku, '-') AS sku, COALESCE(p.name, 'Unmapped') AS product_name,
+               COALESCE(z.code || ' ' || z.name, '-') AS zone_label
+        FROM rfid_events e
+        LEFT JOIN products p ON p.id = e.product_id
+        LEFT JOIN store_zones z ON z.id = e.store_zone_id
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY e.event_timestamp DESC
+        LIMIT 500
+      `).all(...params);
+      columns = ['Event ID', 'Timestamp (UTC)', 'EPC', 'SKU', 'Product', 'Zone', 'Reader', 'Type', 'Status', 'RSSI', 'Source'];
+      rows = evRows.map((e) => [
+        e.event_uid, e.event_timestamp, e.tag_epc, e.sku, e.product_name, e.zone_label, e.reader_code,
+        e.event_type, e.status, e.rssi ?? '-', e.data_source_label || 'SIMULATED',
+      ]);
+    } else if (reportType === 'interaction_outcomes') {
+      const inter = analyticsService.getInteractionAnalytics({ ...filters, page: 1, pageSize: 100 }, authUser);
+      columns = ['Session Code', 'SKU', 'Garment', 'Department', 'Zone', 'Duration (s)', 'Reads', 'Outcome', 'Outcome Evidence', 'Source', 'Started (UTC)'];
+      rows = (inter.sessions?.items || []).map((s) => [
+        s.session_code, s.product_sku || '-', s.product_name,
+        s.department === 'men' ? "Men's Wear" : "Women's Wear",
+        s.zone_name || '-', s.duration_sec, s.detection_count,
+        s.outcome || 'UNCLASSIFIED', s.outcome_reason || '-',
+        s.pipeline === 'physical' ? 'PHYSICAL_SKANIXA' : 'SIMULATED',
+        s.first_detected_at,
+      ]);
+    } else if (reportType === 'simulation_report') {
+      const simRuns = db.prepare(`
+        SELECT run_code, CASE WHEN is_baseline = 1 THEN '30-Day Baseline' ELSE 'Studio Run' END AS kind,
+               status, scenario, seed, speed, signal_loss_threshold_sec, return_threshold_sec,
+               events_generated, events_processed, progress_pct, started_at, stopped_at
+        FROM simulation_runs
+        ORDER BY id DESC
+        LIMIT 100
+      `).all();
+      columns = ['Run Code', 'Type', 'Status', 'Scenario', 'Seed', 'Speed', 'Signal-Loss (s)', 'Return Rule (s)', 'Events Processed', 'Progress (%)', 'Started (UTC)'];
+      rows = simRuns.map((r) => [
+        r.run_code, r.kind, r.status, r.scenario, r.seed, `${r.speed}x`,
+        r.signal_loss_threshold_sec, r.return_threshold_sec, r.events_processed, r.progress_pct, r.started_at || '-',
       ]);
     } else if (reportType === 'peak_hour') {
       columns = ['Hour (UTC)', 'Qualified Fashion Sessions'];

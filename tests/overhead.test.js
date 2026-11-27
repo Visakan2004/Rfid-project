@@ -67,25 +67,25 @@ test('Overhead RFID Intelligence (SkaniXa ZX-OH) & Simplified 8-Item Navigation 
       [
         'Overview',
         'RFID Monitoring',
-        'Customer Analysis',
+        'Product Interactions',
         'Product Management',
         'Store Analytics',
         'Reports',
       ]
     );
 
-    assert.equal(nav.SECTION_TABS.customer_analysis.length, 7, 'Customer Analysis must expose strictly 7 analytical areas');
+    assert.equal(nav.SECTION_TABS.product_interactions.length, 7, 'Product Interactions must expose strictly 7 analytical areas');
     assert.ok(
-      nav.SECTION_TABS.rfid.some((t) => t.path === '/overhead-rfid' && t.label === 'Overhead RFID Intelligence'),
-      'Overhead RFID Intelligence must be nested under RFID Monitoring tabs'
+      nav.SECTION_TABS.rfid.some((t) => t.path === '/rfid/simulation' && t.label === 'Simulation Studio'),
+      'Simulation Studio must be nested under RFID Monitoring tabs'
     );
 
     for (const item of nav.MAIN_NAV) {
       assert.equal(item.items, undefined, `Sidebar item "${item.label}" must not nest submenu arrays`);
       assert.ok(appSrc.includes(`path="${item.path}"`), `Route "${item.path}" must exist in App.jsx`);
     }
-    for (const tab of nav.SECTION_TABS.customer_analysis) {
-      assert.ok(appSrc.includes(`path="${tab.path}"`), `Customer Analysis route "${tab.path}" must exist in App.jsx`);
+    for (const tab of nav.SECTION_TABS.product_interactions) {
+      assert.ok(appSrc.includes(`path="${tab.path}"`), `Product Interactions route "${tab.path}" must exist in App.jsx`);
     }
 
     assert.ok(layoutSrc.includes('Collapse Sidebar'));

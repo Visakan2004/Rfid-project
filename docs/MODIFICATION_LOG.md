@@ -1,0 +1,30 @@
+# RetailPulse-Redesign — Modification & Architecture Log
+
+## Phase 1 — Backup, Repository Inspection & Environment Validation
+- **Backup created:** `C:\Users\Visakan\Downloads\Rfid (2)\RetailPulse-Backup-20261127` (complete copy of `Rfid/` including SQLite DB + WAL + uploads; `PRAGMA integrity_check` = `ok`).
+- **New working copy:** `C:\Users\Visakan\Downloads\Rfid (2)\RetailPulse-Redesign` (copied excluding `node_modules/`, `dist/`, `.git/`).
+- **Dependencies & baseline checks:** `npm ci --offline` (374 packages, 0 vulnerabilities), `npm test` (25/25 passing), `npm run build` (succeeded), local git initialized at `fda883d`.
+
+## Phase 2 — Navigation, Real WebSocket Context, Login Hardening & RBAC Alignment
+- **Frontend Auth & Login (`src/pages/LoginPage.jsx`, `src/context/AuthContext.jsx`)**: Removed all hardcoded demo credentials, autofill shortcuts, and decorative clutter; aligned RBAC role display labels (`Owner`, `Administrator`, `Analyst`, `Operator`).
+- **Real-Time WebSocket State (`src/context/WebSocketContext.jsx`, `src/components/Layout.jsx`)**: Implemented exponential-backoff WebSocket client reporting true `connecting` / `connected` / `disconnected` status in the header alongside the active Data Source pill (`SIMULATED` / `PHYSICAL` / `ALL`).
+- **Navigation (`src/config/navigation.js`, `src/App.jsx`, `src/components/ui/Primitives.jsx`)**: Consolidated navigation into the 6 core modules (`Overview`, `RFID Monitoring`, `Product Interactions`, `Product Management`, `Store Analytics`, `Reports`), replaced customer-tracking labels with garment/product interaction terminology, and expanded `StatusBadge` variants.
+
+## Phase 3 — Schema Migration 005, 500-Garment Dataset, Two Pipelines & Outcomes
+- **Migration `005_enterprise_rfid_redesign.sql`**: Added garment taxonomy (`barcode`, `style`, `garment_type`, `is_baseline`, `source_dataset`), rebuilt `rfid_readers` with `disconnected`/`simulated` statuses and `pipeline`, added `reader_zone_assignments` (many-to-many), `simulation_runs`, `signal_loss_events`, and extended `rfid_events`, `interaction_sessions`, and `pos_transactions` with `pipeline`, `is_baseline`, `simulation_run_id`, and `outcome`.
+- **Two Independent Pipelines (`server/services/simulationService.js`, `server/services/physicalAdapterService.js`, `server/routes/rfidRoutes.js`)**: Separated Pipeline A (Synthetic virtual readers `VR-01`–`VR-04` across `Z01`–`Z06`) from Pipeline B (pending Skanixa ZX-OH adapter `/api/rfid/physical/ingest`).
+- **8-Stage Processing & Signal-Loss / Outcome Engine (`server/services/rfidService.js`, `server/services/sessionizationService.js`)**: Implemented validation, deduplication, `signal_loss_events` (`last_successful_detection`, `inferred_loss_start_at`, `confirmed_loss_at`), and outcome classification (`SOLD` via POS evidence, `TRIED` via fitting room `Z03`/`Z04`, `RETURNED` via return rule, `UNCLASSIFIED`).
+- **Executive Dashboard (`server/services/analyticsService.js`, `src/pages/ExecutiveDashboard.jsx`)**: Exposed 8 executive metrics (Tagged Garments, Unique Products Detected, Qualified Interactions, Avg Duration, Sold/Tried/Returned/Unclassified), zone activity, recent RFID events, and reader health.
+
+## Phase 4 — Simulation Studio & Safe Reset Guarantees
+- **Studio UI & API (`src/components/SimulationStudioPanel.jsx`, `src/pages/RfidManagementPage.jsx`, `server/services/simulationService.js`)**: Implemented Start, Pause, Resume, Stop, Reset (clears `is_baseline = 0` Studio activity only, preserving the 30-day baseline and physical hardware records), Baseline Regeneration with explicit confirmation, 11 selectable scenarios, configurable thresholds/seed/speed, and many-to-many reader-to-zone mapping.
+
+## Phases 5–8 — Product Interactions, Product Management, Store Analytics & Reports
+- **Product Interactions (`src/pages/InteractionAnalyticsPage.jsx`, `server/services/analyticsService.js`)**: Added outcome filtering (`SOLD`, `TRIED`, `RETURNED`, `UNCLASSIFIED`), signal-loss inspection fields in session detail drawers, and full garment-centric taxonomy across all 7 analytical views.
+- **Product Management (`src/pages/AdminPage.jsx`, `server/routes/productStoreRoutes.js`)**: Added `garment_type`, `style`, and `barcode` CRUD fields, search support, and archive workflows while preserving existing EPC mappings and relationships.
+- **Store Analytics & Reports (`src/pages/StoreIntelligencePage.jsx`, `src/pages/ReportsPage.jsx`, `server/services/reportService.js`)**: Added multi-reader zone counts, movement trend visualizations, and 3 new report datasets (`rfid_events`, `interaction_outcomes`, `simulation_report`) exportable to CSV, Excel (`.xlsx`), and PDF.
+
+## Phases 9–10 — Security Hardening, Bundle Optimization & QA Verification
+- **Security (`server/config.js`, `server/logger.js`, `server/routes/*.js`, `server/app.js`)**: Enforced fail-closed production secret validation (`SESSION_SECRET`, `RFID_API_KEY`), CSPRNG ephemeral dev secrets, recursive log redaction, `crypto.timingSafeEqual` gateway key checks, PNG/JPEG/WEBP magic-byte verification for uploads, self-deactivation protection, strong admin password reset validation, and route rate limiting.
+- **Performance & Docs (`vite.config.js`, `DEPLOYMENT.md`)**: Added Vite manual vendor chunk splitting (`vendor-react`, `vendor-charts`, `vendor-motion`, `vendor-icons`) and updated deployment documentation for the dual-pipeline architecture.
+- **QA Coverage (`tests/*.test.js`)**: Added `tests/simulation_pipeline.test.js` and `tests/security_reports_qa.test.js` covering 500-garment seeding, 6 zones, 4 virtual readers, dual-pipeline isolation, Simulation Studio lifecycle/reset safety, security fail-closed checks, privacy terminology compliance, Product CRUD, and new report exports.

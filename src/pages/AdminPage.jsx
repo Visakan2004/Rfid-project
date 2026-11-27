@@ -34,7 +34,7 @@ import {
   SectionTabs,
   StatusBadge,
 } from '../components/ui.jsx';
-import { TrendLineChart } from '../components/Charts.jsx';
+import SimulationStudioPanel from '../components/SimulationStudioPanel.jsx';
 
 const FASHION_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '28', '30', '32', '34', '36', '38', '40', '42', '44', 'Free Size'];
 const STOCK_BADGE = {
@@ -127,6 +127,9 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
     department: 'women',
     category_id: '',
     subcategory: '',
+    garment_type: '',
+    style: 'Contemporary',
+    barcode: '',
     brand: 'RetailPulse Atelier',
     material: '',
     available_sizes: 'XS, S, M, L, XL',
@@ -300,6 +303,9 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
         department: dressForm.department,
         category_id: dressForm.category_id ? Number(dressForm.category_id) : null,
         subcategory: dressForm.subcategory,
+        garment_type: dressForm.garment_type || dressForm.subcategory,
+        style: dressForm.style || 'Contemporary',
+        barcode: dressForm.barcode || undefined,
         brand: dressForm.brand,
         material: dressForm.material,
         available_sizes: dressForm.available_sizes,
@@ -941,6 +947,9 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
                                   department: d.department || 'women',
                                   category_id: d.category_id ? String(d.category_id) : '',
                                   subcategory: d.subcategory || d.dress_type || '',
+                                  garment_type: d.garment_type || d.subcategory || d.dress_type || '',
+                                  style: d.style || 'Contemporary',
+                                  barcode: d.barcode || '',
                                   brand: d.brand || 'RetailPulse Atelier',
                                   material: d.material || '',
                                   available_sizes: d.available_sizes || d.size || d.dress_size || 'S, M, L',
@@ -1014,7 +1023,9 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
                   ),
                 },
                 { key: 'category_name', label: 'Category', sortable: true, render: (d) => d.category_name || '-' },
-                { key: 'subcategory', label: 'Subcategory', defaultHidden: true, render: (d) => d.subcategory || d.dress_type || '-' },
+                { key: 'garment_type', label: 'Garment Type', defaultHidden: true, render: (d) => d.garment_type || d.subcategory || d.dress_type || '-' },
+                { key: 'style', label: 'Style', defaultHidden: true, render: (d) => d.style || '-' },
+                { key: 'barcode', label: 'Barcode', defaultHidden: true, render: (d) => <span className="font-mono text-[11px]">{d.barcode || '-'}</span> },
                 { key: 'brand', label: 'Brand', defaultHidden: true, render: (d) => d.brand || '-' },
                 { key: 'size', label: 'Size', sortable: true, render: (d) => (d.size || d.dress_size) ? <StatusBadge status="info" label={d.size || d.dress_size} /> : '-' },
                 { key: 'color', label: 'Colour', sortable: true, render: (d) => d.color || d.dress_color || '-' },
@@ -1057,6 +1068,9 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
                             department: d.department || 'women',
                             category_id: d.category_id ? String(d.category_id) : '',
                             subcategory: d.subcategory || d.dress_type || '',
+                            garment_type: d.garment_type || d.subcategory || d.dress_type || '',
+                            style: d.style || 'Contemporary',
+                            barcode: d.barcode || '',
                             brand: d.brand || 'RetailPulse Atelier',
                             material: d.material || '',
                             available_sizes: d.available_sizes || d.size || d.dress_size || 'S, M, L',
@@ -1157,39 +1171,7 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
         )
       )}
 
-      {mode === 'simulation' && (
-        loading ? <LoadingState message="Loading simulation telemetry..." /> : dqData && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <KpiCard title="Simulated Events" value={dqData.eventStats.simulated_events || 0} icon={Zap} />
-              <KpiCard title="Live Hardware Events" value={dqData.eventStats.live_events || 0} icon={Activity} />
-              <KpiCard title="Simulated Sessions" value={dqData.sessionStats.simulated_sessions || 0} icon={Shirt} />
-              <KpiCard title="Live Hardware Sessions" value={dqData.sessionStats.live_sessions || 0} icon={Database} />
-            </div>
-
-            <Card title="Fashion Telemetry Simulation Controls" subtitle="Simulated events are tagged is_simulated=1 across Men's & Women's SKUs and kept separate from physical hardware reads">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div className="flex items-end gap-3">
-                  <FormField label="Events per Batch" htmlFor="sim-count">
-                    <select id="sim-count" value={simCount} onChange={(e) => setSimCount(e.target.value)} className={INPUT_CLASS}>
-                      <option value={5}>5 Fashion Events</option>
-                      <option value={10}>10 Fashion Events</option>
-                      <option value={25}>25 Fashion Events</option>
-                    </select>
-                  </FormField>
-                  <Button icon={Zap} loading={simBusy} onClick={runSimulationBatch}>
-                    Generate Fashion Telemetry
-                  </Button>
-                </div>
-
-                <Button variant="destructive" icon={Trash2} onClick={() => setConfirmClearSim(true)}>
-                  Clear All Simulated Data
-                </Button>
-              </div>
-            </Card>
-          </div>
-        )
-      )}
+      {mode === 'simulation' && <SimulationStudioPanel />}
 
       {/* Product Interaction History Drawer */}
       <Drawer
@@ -1235,8 +1217,8 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
             <div className="grid grid-cols-2 gap-3">
               {[
                 ['Department', dressDetail.product.department === 'men' ? "Men's Wear" : "Women's Wear"],
-                ['Category / Style', `${dressDetail.product.category_name || '-'} / ${dressDetail.product.subcategory || '-'}`],
-                ['Brand / Material', `${dressDetail.product.brand || '-'} / ${dressDetail.product.material || '-'}`],
+                ['Garment Type & Style', `${dressDetail.product.garment_type || dressDetail.product.subcategory || '-'} • ${dressDetail.product.style || '-'}`],
+                ['Barcode & Brand', `${dressDetail.product.barcode || '-'} • ${dressDetail.product.brand || '-'}`],
                 ['Size / Colour', `${dressDetail.product.size || dressDetail.product.dress_size || '-'} / ${dressDetail.product.color || dressDetail.product.dress_color || '-'}`],
                 ['Available Sizes', dressDetail.product.available_sizes || '-'],
                 ['Price & Stock', `$${Number(dressDetail.product.unit_price || 0).toFixed(2)} (${(STOCK_BADGE[dressDetail.product.stock_status]?.label) || 'In Stock'})`],
@@ -1289,6 +1271,7 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
                     department: nextDept,
                     category_id: firstCat?.id ? String(firstCat.id) : '',
                     subcategory: firstCat?.name || '',
+                    garment_type: firstCat?.name || '',
                   });
                 }}
                 className={INPUT_CLASS}
@@ -1307,6 +1290,7 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
                     ...dressForm,
                     category_id: e.target.value,
                     subcategory: dressForm.subcategory || chosen?.name || '',
+                    garment_type: dressForm.garment_type || chosen?.name || '',
                   });
                 }}
                 className={INPUT_CLASS}
@@ -1315,8 +1299,17 @@ export default function AdminPage({ mode = 'users', defaultDepartment = '' }) {
                 {deptCatsForForm.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </FormField>
-            <FormField label="Subcategory / Style" htmlFor="pr-sub">
-              <input id="pr-sub" placeholder="e.g., Oxford Shirt / Midi Dress" value={dressForm.subcategory} onChange={(e) => setDressForm({ ...dressForm, subcategory: e.target.value })} className={INPUT_CLASS} />
+            <FormField label="Garment Type" htmlFor="pr-sub">
+              <input id="pr-sub" placeholder="e.g., Oxford Shirt / Midi Dress" value={dressForm.garment_type || dressForm.subcategory} onChange={(e) => setDressForm({ ...dressForm, garment_type: e.target.value, subcategory: e.target.value })} className={INPUT_CLASS} />
+            </FormField>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="Style" htmlFor="pr-style">
+              <input id="pr-style" placeholder="e.g., Tailored / Evening / Casual" value={dressForm.style} onChange={(e) => setDressForm({ ...dressForm, style: e.target.value })} className={INPUT_CLASS} />
+            </FormField>
+            <FormField label="Barcode" htmlFor="pr-barcode">
+              <input id="pr-barcode" placeholder="8902026000501" value={dressForm.barcode} onChange={(e) => setDressForm({ ...dressForm, barcode: e.target.value })} className={`${INPUT_CLASS} font-mono`} />
             </FormField>
           </div>
 

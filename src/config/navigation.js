@@ -2,15 +2,15 @@ import {
   BarChart2,
   LayoutGrid,
   Radio,
+  Repeat,
   Settings,
   Shield,
   Shirt,
   Store,
-  Users,
 } from 'lucide-react';
 
 /**
- * Simplified 6-item Primary Navigation (flat single-level sidebar links; no nested submenus).
+ * Six-module Primary Navigation (flat single-level sidebar links; no nested submenus).
  * Administration and Settings are surfaced cleanly in the User Profile menu based on permissions.
  */
 export const MAIN_NAV = [
@@ -31,10 +31,10 @@ export const MAIN_NAV = [
     matchPrefixes: ['/rfid/', '/overhead-rfid'],
   },
   {
-    id: 'customer_analysis',
-    label: 'Customer Analysis',
+    id: 'product_interactions',
+    label: 'Product Interactions',
     path: '/analytics/overview',
-    icon: Users,
+    icon: Repeat,
     perm: 'analytics.view',
     matchPrefixes: ['/analytics/'],
   },
@@ -66,7 +66,7 @@ export const MAIN_NAV = [
 ];
 
 /**
- * Contextual page-level tabs rendered inside consolidated sections.
+ * Contextual page-level tabs rendered inside each of the 6 primary modules and Profile sections.
  */
 export const SECTION_TABS = {
   overview: [
@@ -76,63 +76,69 @@ export const SECTION_TABS = {
   ],
   rfid: [
     { label: 'RFID Readers', path: '/rfid/readers', perm: 'rfid.view' },
+    { label: 'Virtual Readers', path: '/rfid/virtual-readers', perm: 'rfid.view' },
     { label: 'RFID Tags', path: '/rfid/tags', perm: 'rfid.view' },
     { label: 'Detection Events', path: '/rfid/events', perm: 'rfid.view' },
-    { label: 'Device Health', path: '/rfid/health', perm: 'rfid.view' },
-    { label: 'Overhead RFID Intelligence', path: '/overhead-rfid', perm: 'analytics.view' },
+    { label: 'Signal Loss', path: '/rfid/signal-loss', perm: 'rfid.view' },
+    { label: 'Simulation Studio', path: '/rfid/simulation', perm: 'rfid.view' },
+    { label: 'Physical Adapter', path: '/rfid/physical', perm: 'rfid.view' },
   ],
-  // Strictly the 7 Customer Analysis areas
-  customer_analysis: [
-    { label: 'Customer Engagement', path: '/analytics/overview', perm: 'analytics.view' },
-    { label: 'Dress Preferences', path: '/analytics/preferences', perm: 'analytics.view' },
+  // Strictly the 7 Product Interactions areas (garment-level, privacy-compliant)
+  product_interactions: [
+    { label: 'Product Engagement', path: '/analytics/overview', perm: 'analytics.view' },
+    { label: 'Product Preferences', path: '/analytics/preferences', perm: 'analytics.view' },
     { label: 'Interaction Duration', path: '/analytics/duration', perm: 'analytics.view' },
     { label: 'Shopping Behaviour', path: '/analytics/sessions', perm: 'analytics.view' },
     { label: 'Repeat Engagement', path: '/analytics/repeat', perm: 'analytics.view' },
     { label: 'Engagement Segmentation', path: '/analytics/product-engagement', perm: 'analytics.view' },
-    { label: 'Customer Journey', path: '/analytics/funnel', perm: 'analytics.view' },
+    { label: 'Product Journey', path: '/analytics/funnel', perm: 'analytics.view' },
   ],
   product_management: [
     { label: 'Product Catalog', path: '/admin/products', perm: 'products.view' },
+    { label: "Men's Collection", path: '/admin/products/men', perm: 'products.view' },
+    { label: "Women's Collection", path: '/admin/products/women', perm: 'products.view' },
     { label: 'Product Performance', path: '/products/performance', perm: 'products.view' },
     { label: 'Sizes & Colours', path: '/products/colours', perm: 'products.view' },
-    { label: 'Compare SKUs', path: '/products/compare', perm: 'products.view' },
     { label: 'Categories', path: '/admin/categories', perm: 'products.view' },
-    { label: 'RFID Tag Mapping', path: '/products/rfid-mapping', perm: 'rfid.view' },
+    { label: 'RFID EPC Mapping', path: '/products/rfid-mapping', perm: 'rfid.view' },
   ],
   store_analytics: [
     { label: 'Store Overview', path: '/stores/overview', perm: 'stores.view' },
-    { label: 'Zone Performance', path: '/stores/zone-performance', perm: 'stores.view' },
+    { label: 'Zone Activity', path: '/stores/zone-performance', perm: 'stores.view' },
+    { label: 'Product Movement', path: '/stores/movement', perm: 'stores.view' },
     { label: 'Zone Heatmap', path: '/stores/heatmap', perm: 'stores.view' },
-    { label: 'Peak Hours & Trends', path: '/bi/peak-hours', perm: 'analytics.view' },
-    { label: 'Boutique Comparison', path: '/bi/comparative', perm: 'analytics.view' },
+    { label: 'Time-Based Activity', path: '/bi/peak-hours', perm: 'analytics.view' },
+    { label: 'Store Comparison', path: '/bi/comparative', perm: 'analytics.view' },
   ],
   reports: [
-    { label: 'Custom Builder', path: '/reports/custom', perm: 'reports.view' },
+    { label: 'Custom Reports', path: '/reports/custom', perm: 'reports.view' },
     { label: 'Daily Reports', path: '/reports/daily', perm: 'reports.view' },
     { label: 'Weekly Reports', path: '/reports/weekly', perm: 'reports.view' },
     { label: 'Monthly Reports', path: '/reports/monthly', perm: 'reports.view' },
+    { label: 'Product & Zone', path: '/reports/product', perm: 'reports.view' },
+    { label: 'Outcomes & Simulation', path: '/reports/simulation', perm: 'reports.view' },
     { label: 'Export History', path: '/reports/history', perm: 'reports.view' },
   ],
   administration: [
     { label: 'Users', path: '/admin/users', perm: 'admin.users' },
     { label: 'Roles & Permissions', path: '/admin/roles', perm: 'admin.roles' },
-    { label: 'Boutiques & Zones', path: '/admin/stores', perm: 'stores.manage' },
+    { label: 'Stores & Zones', path: '/admin/stores', perm: 'stores.manage' },
     { label: 'Audit Logs', path: '/admin/audit-logs', perm: 'admin.audit' },
     { label: 'Data Quality', path: '/admin/data-quality', perm: 'rfid.view' },
-    { label: 'Simulation', path: '/admin/simulation', perm: 'rfid.ingest' },
+    { label: 'Simulation Studio', path: '/admin/simulation', perm: 'rfid.ingest' },
   ],
   settings: [
-    { label: 'General & Boutique', path: '/settings/general', perm: 'settings.view' },
+    { label: 'General & Store', path: '/settings/general', perm: 'settings.view' },
     { label: 'Analytics Rules', path: '/settings/analytics', perm: 'settings.view' },
-    { label: 'RFID & Notifications', path: '/settings/rfid', perm: 'settings.view' },
+    { label: 'RFID & Signal Loss', path: '/settings/rfid', perm: 'settings.view' },
     { label: 'Retention & Security', path: '/settings/retention', perm: 'settings.manage' },
     { label: 'My Profile', path: '/settings/profile', perm: null },
   ],
 };
 
-/**
- * Administration & Settings rendered inside User Profile menu according to permissions
- */
+// Preserve compatibility alias for any legacy references
+SECTION_TABS.customer_analysis = SECTION_TABS.product_interactions;
+
 export const ADMIN_NAV = {
   id: 'administration',
   label: 'Administration',
@@ -140,9 +146,9 @@ export const ADMIN_NAV = {
   items: [
     { label: 'Users & Access', path: '/admin/users', perm: 'admin.users' },
     { label: 'Roles & Permissions', path: '/admin/roles', perm: 'admin.roles' },
-    { label: 'Boutiques & Zones', path: '/admin/stores', perm: 'stores.manage' },
+    { label: 'Stores & Zones', path: '/admin/stores', perm: 'stores.manage' },
     { label: 'Data Quality', path: '/admin/data-quality', perm: 'rfid.view' },
-    { label: 'Simulation Tools', path: '/admin/simulation', perm: 'rfid.ingest' },
+    { label: 'Simulation Studio', path: '/admin/simulation', perm: 'rfid.ingest' },
     { label: 'Audit Logs', path: '/admin/audit-logs', perm: 'admin.audit' },
   ],
 };
@@ -152,9 +158,9 @@ export const SETTINGS_NAV = {
   label: 'Settings',
   icon: Settings,
   items: [
-    { label: 'General & Boutique Settings', path: '/settings/general', perm: 'settings.view' },
-    { label: 'Analytics & Session Rules', path: '/settings/analytics', perm: 'settings.view' },
-    { label: 'RFID & Alert Thresholds', path: '/settings/rfid', perm: 'settings.view' },
+    { label: 'General & Store Settings', path: '/settings/general', perm: 'settings.view' },
+    { label: 'Analytics & Outcome Rules', path: '/settings/analytics', perm: 'settings.view' },
+    { label: 'RFID & Signal-Loss Rules', path: '/settings/rfid', perm: 'settings.view' },
     { label: 'Retention & Security', path: '/settings/retention', perm: 'settings.manage' },
     { label: 'My Profile', path: '/settings/profile', perm: null },
   ],
@@ -168,28 +174,32 @@ const ROUTE_META = {
   '/kpis': { group: 'Overview', page: 'KPI Definitions' },
 
   '/rfid/readers': { group: 'RFID Monitoring', page: 'RFID Readers' },
+  '/rfid/virtual-readers': { group: 'RFID Monitoring', page: 'Virtual Readers' },
   '/rfid/tags': { group: 'RFID Monitoring', page: 'RFID Tags' },
   '/rfid/events': { group: 'RFID Monitoring', page: 'Detection Events' },
+  '/rfid/signal-loss': { group: 'RFID Monitoring', page: 'Signal-Loss Events' },
+  '/rfid/simulation': { group: 'RFID Monitoring', page: 'Simulation Studio' },
+  '/rfid/physical': { group: 'RFID Monitoring', page: 'Physical RFID Adapter' },
   '/rfid/health': { group: 'RFID Monitoring', page: 'Device Health' },
   '/rfid/config': { group: 'RFID Monitoring', page: 'Device Configuration' },
   '/rfid/status': { group: 'RFID Monitoring', page: 'Reader Connection Status' },
-  '/overhead-rfid': { group: 'RFID Monitoring', page: 'Overhead RFID Intelligence' },
+  '/overhead-rfid': { group: 'RFID Monitoring', page: 'Overhead RFID Reference' },
 
-  '/analytics/overview': { group: 'Customer Analysis', page: 'Customer Engagement' },
-  '/analytics/preferences': { group: 'Customer Analysis', page: 'Dress & Product Preferences' },
-  '/analytics/duration': { group: 'Customer Analysis', page: 'Interaction Duration' },
-  '/analytics/sessions': { group: 'Customer Analysis', page: 'Shopping Behaviour' },
-  '/analytics/repeat': { group: 'Customer Analysis', page: 'Repeat Engagement' },
-  '/analytics/product-engagement': { group: 'Customer Analysis', page: 'Engagement Segmentation' },
-  '/analytics/funnel': { group: 'Customer Analysis', page: 'Customer Journey' },
-  '/analytics/departments': { group: 'Customer Analysis', page: "Men's vs Women's Analytics" },
-  '/analytics/visit-trends': { group: 'Customer Analysis', page: 'Interaction Trends' },
+  '/analytics/overview': { group: 'Product Interactions', page: 'Product Engagement' },
+  '/analytics/preferences': { group: 'Product Interactions', page: 'Product Preferences' },
+  '/analytics/duration': { group: 'Product Interactions', page: 'Interaction Duration' },
+  '/analytics/sessions': { group: 'Product Interactions', page: 'Shopping Behaviour' },
+  '/analytics/repeat': { group: 'Product Interactions', page: 'Repeat Engagement' },
+  '/analytics/product-engagement': { group: 'Product Interactions', page: 'Engagement Segmentation' },
+  '/analytics/funnel': { group: 'Product Interactions', page: 'Product Journey' },
+  '/analytics/departments': { group: 'Product Interactions', page: "Men's vs Women's Analytics" },
+  '/analytics/visit-trends': { group: 'Product Interactions', page: 'Interaction Trends' },
 
   '/admin/products': { group: 'Product Management', page: 'Product Catalog' },
-  '/admin/products/men': { group: 'Product Management', page: "Men's Wear" },
-  '/admin/products/women': { group: 'Product Management', page: "Women's Wear" },
+  '/admin/products/men': { group: 'Product Management', page: "Men's Collection" },
+  '/admin/products/women': { group: 'Product Management', page: "Women's Collection" },
   '/admin/categories': { group: 'Product Management', page: 'Categories' },
-  '/products/rfid-mapping': { group: 'Product Management', page: 'RFID Tag Mapping' },
+  '/products/rfid-mapping': { group: 'Product Management', page: 'RFID EPC Mapping' },
   '/products/performance': { group: 'Product Management', page: 'Product Performance' },
   '/products/most-interacted': { group: 'Product Management', page: 'Most Interacted Products' },
   '/products/least-interacted': { group: 'Product Management', page: 'Least Interacted Products' },
@@ -200,38 +210,39 @@ const ROUTE_META = {
 
   '/stores/overview': { group: 'Store Analytics', page: 'Store Overview' },
   '/stores/zones': { group: 'Store Analytics', page: 'Store Zones' },
-  '/stores/zone-performance': { group: 'Store Analytics', page: 'Zone Performance' },
+  '/stores/zone-performance': { group: 'Store Analytics', page: 'Zone Activity' },
   '/stores/heatmap': { group: 'Store Analytics', page: 'Zone Heatmap' },
-  '/stores/movement': { group: 'Store Analytics', page: 'Garment Movement' },
+  '/stores/movement': { group: 'Store Analytics', page: 'Product Movement' },
   '/stores/layout': { group: 'Store Analytics', page: 'Store Layout Analytics' },
   '/bi/daily': { group: 'Store Analytics', page: 'Engagement Trends' },
   '/bi/weekly': { group: 'Store Analytics', page: 'Weekly Trends' },
   '/bi/monthly': { group: 'Store Analytics', page: 'Monthly Trends' },
-  '/bi/peak-hours': { group: 'Store Analytics', page: 'Peak Hours & Trends' },
+  '/bi/peak-hours': { group: 'Store Analytics', page: 'Time-Based Activity' },
   '/bi/insights': { group: 'Store Analytics', page: 'Analytical Insights' },
-  '/bi/comparative': { group: 'Store Analytics', page: 'Boutique Comparison' },
+  '/bi/comparative': { group: 'Store Analytics', page: 'Store Comparison' },
 
   '/reports/daily': { group: 'Reports', page: 'Daily Reports' },
   '/reports/weekly': { group: 'Reports', page: 'Weekly Reports' },
   '/reports/monthly': { group: 'Reports', page: 'Monthly Reports' },
-  '/reports/product': { group: 'Reports', page: 'Product Reports' },
-  '/reports/store': { group: 'Reports', page: 'Zone Reports' },
+  '/reports/product': { group: 'Reports', page: 'Product Performance' },
+  '/reports/store': { group: 'Reports', page: 'Zone Performance' },
+  '/reports/simulation': { group: 'Reports', page: 'Outcomes & Simulation' },
   '/reports/custom': { group: 'Reports', page: 'Custom Reports' },
   '/reports/history': { group: 'Reports', page: 'Export History' },
 
   '/admin/users': { group: 'Administration', page: 'User Management' },
   '/admin/roles': { group: 'Administration', page: 'Roles & Permissions' },
-  '/admin/stores': { group: 'Administration', page: 'Boutiques & Zones' },
+  '/admin/stores': { group: 'Administration', page: 'Stores & Zones' },
   '/admin/devices': { group: 'Administration', page: 'RFID Devices' },
   '/admin/audit-logs': { group: 'Administration', page: 'Audit Logs' },
   '/admin/data-quality': { group: 'Administration', page: 'Data Quality' },
-  '/admin/simulation': { group: 'Administration', page: 'Simulation Management' },
+  '/admin/simulation': { group: 'Administration', page: 'Simulation Studio' },
 
-  '/settings/general': { group: 'Settings', page: 'General & Boutique' },
+  '/settings/general': { group: 'Settings', page: 'General & Store' },
   '/settings/profile': { group: 'Settings', page: 'My Profile' },
   '/settings/notifications': { group: 'Settings', page: 'Notification Settings' },
   '/settings/analytics': { group: 'Settings', page: 'Analytics Rules' },
-  '/settings/rfid': { group: 'Settings', page: 'RFID & Notifications' },
+  '/settings/rfid': { group: 'Settings', page: 'RFID & Signal Loss' },
   '/settings/retention': { group: 'Settings', page: 'Retention & Security' },
   '/settings/security': { group: 'Settings', page: 'Security Settings' },
 };

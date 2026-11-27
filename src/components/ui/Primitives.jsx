@@ -36,17 +36,17 @@ export function Button({
   };
 
   const sizes = {
-    sm: 'h-8 px-3 text-[12px] rounded-xl gap-1.5',
-    md: 'h-9 px-3.5 text-[13px] rounded-xl gap-2',
-    lg: 'h-10 px-4 text-[14px] rounded-xl gap-2',
-    icon: 'h-8 w-8 p-0 rounded-xl justify-center',
+    sm: 'h-8 px-3 text-[12px] rounded-lg gap-1.5',
+    md: 'h-9 px-3.5 text-[13px] rounded-lg gap-2',
+    lg: 'h-10 px-4 text-[14px] rounded-lg gap-2',
+    icon: 'h-8 w-8 p-0 rounded-lg justify-center',
   };
 
   return (
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-medium transition-all duration-150 cursor-pointer active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${className}`}
+      className={`inline-flex items-center justify-center font-medium transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${className}`}
       {...props}
     >
       {loading ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : Icon ? <Icon className="w-4 h-4 shrink-0" /> : null}
@@ -60,18 +60,21 @@ export function StatusBadge({ status, label }) {
   let cls = 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0]';
   let dotCls = 'bg-[#94A3B8]';
 
-  if (['online', 'active', 'processed', 'success', 'long', 'assigned'].includes(s)) {
+  if (['online', 'active', 'processed', 'success', 'long', 'assigned', 'sold', 'running', 'confirmed'].includes(s)) {
     cls = 'bg-emerald-50 text-[#15803D] border-emerald-200';
     dotCls = 'bg-[#16A34A]';
-  } else if (['warning', 'medium', 'unmapped_tag', 'unmapped_reader', 'duplicate'].includes(s)) {
+  } else if (['warning', 'medium', 'unmapped_tag', 'unmapped_reader', 'duplicate', 'paused', 'inferred', 'connecting', 'returned', 'pending'].includes(s)) {
     cls = 'bg-amber-50 text-[#B45309] border-amber-200';
     dotCls = 'bg-[#F59E0B]';
-  } else if (['offline', 'error', 'locked', 'rejected', 'inactive', 'retired', 'lost'].includes(s)) {
+  } else if (['offline', 'disconnected', 'error', 'locked', 'rejected', 'inactive', 'retired', 'lost', 'stopped'].includes(s)) {
     cls = 'bg-red-50 text-[#DC2626] border-red-200';
     dotCls = 'bg-[#EF4444]';
-  } else if (['info', 'short', 'blue', 'dress', 'simulated'].includes(s)) {
+  } else if (['info', 'short', 'blue', 'dress', 'simulated', 'tried'].includes(s)) {
     cls = 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]';
     dotCls = 'bg-[#2563EB]';
+  } else if (['unknown', 'unclassified'].includes(s)) {
+    cls = 'bg-slate-100 text-[#475569] border-slate-300';
+    dotCls = 'bg-[#64748B]';
   }
 
   return (

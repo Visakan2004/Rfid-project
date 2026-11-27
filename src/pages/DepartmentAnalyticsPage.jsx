@@ -79,10 +79,10 @@ export default function DepartmentAnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <SectionTabs section="customer_analysis" />
+      <SectionTabs section="product_interactions" />
       <PageHeader
         title="Men's vs Women's Fashion Analytics"
-        subtitle="Compare customer garment engagement, category velocity, dwell times, and boutique zone traffic across both departments."
+        subtitle="Compare garment engagement, category velocity, dwell times, and zone activity across both departments."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button

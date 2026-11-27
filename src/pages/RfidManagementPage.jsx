@@ -2,10 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   Activity,
+  AlertTriangle,
   Edit3,
   HeartPulse,
   Plus,
   Radio,
+  RefreshCw,
+  ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -13,6 +16,8 @@ import { apiRequest, buildQuery } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useFilters } from '../context/FilterContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { useWebSocket } from '../context/WebSocketContext.jsx';
+import SimulationStudioPanel from '../components/SimulationStudioPanel.jsx';
 import {
   Button,
   Card,
@@ -33,7 +38,8 @@ import {
 export default function RfidManagementPage({ mode = 'readers' }) {
   const location = useLocation();
   const { hasPermission } = useAuth();
-  const { catalog, refreshCatalog } = useFilters();
+  const { filters, catalog, refreshCatalog } = useFilters();
+  const { status: wsStatus } = useWebSocket();
   const toast = useToast();
   const canManage = hasPermission('rfid.manage');
   const canIngest = hasPermission('rfid.ingest');
@@ -41,7 +47,10 @@ export default function RfidManagementPage({ mode = 'readers' }) {
   const [readers, setReaders] = useState([]);
   const [tags, setTags] = useState({ items: [], total: 0, page: 1, totalPages: 1 });
   const [events, setEvents] = useState({ items: [], total: 0, page: 1, totalPages: 1 });
+  const [signalLoss, setSignalLoss] = useState({ items: [], total: 0, page: 1, totalPages: 1 });
+  const [physicalStatus, setPhysicalStatus] = useState(null);
   const [dresses, setDresses] = useState([]);
+  const [evalBusy, setEvalBusy] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -79,9 +88,26 @@ export default function RfidManagementPage({ mode = 'readers' }) {
   const [detailEvent, setDetailEvent] = useState(null);
   const [csvModal, setCsvModal] = useState(false);
   const [csvBusy, setCsvBusy] = useState(false);
-  const [csvText, setCsvText] = useState('tag_epc,reader_code,timestamp,rssi\nE2806894000040001D1,RDR-DRS-02,2026-11-25T10:15:00.000Z,-51');
+  const [csvText, setCsvText] = useState('tag_epc,reader_code,timestamp,rssi\nE2801170202600000001,VR-02,2026-11-25T10:15:00.000Z,-51');
 
   const loadData = useCallback(async () => {
+    if (mode === 'simulation' || mode === 'virtual') {
+      if (mode === 'virtual') {
+        setLoading(true);
+        try {
+          const res = await apiRequest(`/api/rfid/readers${buildQuery({ search, status: statusFilter })}`);
+          setReaders((res.items || []).filter((r) => r.pipeline === 'synthetic'));
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setLoading(false);
+        }
+      } else {
+        setLoading(false);
+      }
+      return;
+    }
+
     setLoading(true);
     setError('');
     try {
@@ -91,20 +117,36 @@ export default function RfidManagementPage({ mode = 'readers' }) {
       } else if (mode === 'tags') {
         const [tRes, pRes] = await Promise.all([
           apiRequest(`/api/rfid/tags${buildQuery({ search, status: statusFilter, page, pageSize: 20 })}`),
-          apiRequest('/api/catalog/products').catch(() => ({ items: [] })),
+          apiRequest('/api/catalog/products?pageSize=200').catch(() => ({ items: [] })),
         ]);
         setTags(tRes);
         setDresses(pRes.items || []);
       } else if (mode === 'events') {
-        const res = await apiRequest(`/api/rfid/events${buildQuery({ search, status: statusFilter, page, pageSize: 25 })}`);
+        const res = await apiRequest(
+          `/api/rfid/events${buildQuery({
+            search,
+            status: statusFilter,
+            sourceType: filters.dataSource === 'simulated' ? 'simulator' : '',
+            page,
+            pageSize: 25,
+          })}`
+        );
         setEvents(res);
+      } else if (mode === 'signal-loss') {
+        const res = await apiRequest(
+          `/api/rfid/signal-loss${buildQuery({ search, status: statusFilter, dataSource: filters.dataSource, page, pageSize: 25 })}`
+        );
+        setSignalLoss(res);
+      } else if (mode === 'physical') {
+        const res = await apiRequest('/api/rfid/physical/status');
+        setPhysicalStatus(res);
       }
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [mode, search, statusFilter, page]);
+  }, [mode, search, statusFilter, page, filters.dataSource]);
 
   useEffect(() => {
     setPage(1);
@@ -221,14 +263,31 @@ export default function RfidManagementPage({ mode = 'readers' }) {
     }
   }
 
+  async function handleEvaluateSignalLoss() {
+    setEvalBusy(true);
+    try {
+      const res = await apiRequest('/api/rfid/signal-loss/evaluate', { method: 'POST', body: {} });
+      toast.success('Signal-loss check complete', `Evaluated ${res.evaluated} sessions, logged ${res.created} new signal-loss records.`);
+      loadData();
+    } catch (err) {
+      toast.error('Evaluation failed', err.message);
+    } finally {
+      setEvalBusy(false);
+    }
+  }
+
   const pageMeta = {
-    readers: { title: 'RFID Readers', subtitle: 'Manage boutique RFID readers, store zone assignments, and connection health.' },
+    readers: { title: 'RFID Readers', subtitle: 'Monitor synthetic virtual readers and physical hardware readers across store zones.' },
+    virtual: { title: 'Virtual Reader Configuration', subtitle: 'Four configurable virtual readers mapped many-to-many across logical zones Z01–Z06.' },
     health: { title: 'Device Health', subtitle: 'Monitor heartbeat freshness, telemetry, and offline thresholds.' },
     config: { title: 'Device Configuration', subtitle: 'Configure reader integration modes and hardware monitoring.' },
     status: { title: 'Reader Connection Status', subtitle: 'Live connection status across boutique fashion zones.' },
     tags: { title: 'RFID Tags & Product Mapping', subtitle: "Manage EPC RFID tags and map them to Men's & Women's fashion SKUs." },
-    events: { title: 'Detection Events', subtitle: 'Inspect raw tag detections, RSSI signal strength, and processing status.' },
-  }[mode] || { title: 'RFID Management', subtitle: '' };
+    events: { title: 'Detection Events', subtitle: 'Inspect raw tag detections, source pipeline provenance, RSSI, and processing status.' },
+    'signal-loss': { title: 'Signal-Loss Events', subtitle: 'Distinguishes last successful detection, inferred signal-loss start, and threshold confirmation.' },
+    simulation: { title: 'Simulation Studio', subtitle: 'Deterministic 500-garment simulation engine, scenarios, baseline management, and live event feed.' },
+    physical: { title: 'Physical RFID Adapter (Pipeline B)', subtitle: 'Future Skanixa ZX-OH hardware integration status — strictly isolated from synthetic telemetry.' },
+  }[mode] || { title: 'RFID Monitoring', subtitle: '' };
 
   return (
     <div className="space-y-6">
@@ -236,6 +295,12 @@ export default function RfidManagementPage({ mode = 'readers' }) {
       <PageHeader
         title={pageMeta.title}
         subtitle={pageMeta.subtitle}
+        badge={
+          <StatusBadge
+            status={wsStatus === 'connected' ? 'online' : wsStatus === 'connecting' ? 'connecting' : 'disconnected'}
+            label={`WebSocket: ${wsStatus}`}
+          />
+        }
         actions={
           <>
             {['readers', 'health', 'config', 'status'].includes(mode) && canManage && (
@@ -276,6 +341,11 @@ export default function RfidManagementPage({ mode = 'readers' }) {
                 Import CSV Batch
               </Button>
             )}
+            {mode === 'signal-loss' && canIngest && (
+              <Button icon={RefreshCw} loading={evalBusy} onClick={handleEvaluateSignalLoss}>
+                Evaluate Signal Loss
+              </Button>
+            )}
           </>
         }
       />
@@ -302,9 +372,10 @@ export default function RfidManagementPage({ mode = 'readers' }) {
                 >
                   <option value="">All Statuses</option>
                   <option value="online">Online</option>
-                  <option value="warning">Warning</option>
+                  <option value="simulated">Simulated</option>
                   <option value="offline">Offline</option>
-                  <option value="unknown">Unavailable</option>
+                  <option value="disconnected">Disconnected</option>
+                  <option value="unknown">Unknown</option>
                 </select>
               }
               columns={[
@@ -315,15 +386,34 @@ export default function RfidManagementPage({ mode = 'readers' }) {
                   render: (r) => <span className="font-mono text-[12px] font-semibold text-[#2563EB]">{r.reader_code}</span>,
                 },
                 { key: 'name', label: 'Reader Name', sortable: true, render: (r) => <span className="font-medium text-[#172033]">{r.name}</span> },
-                { key: 'model', label: 'Model', defaultHidden: true },
+                {
+                  key: 'pipeline',
+                  label: 'Pipeline',
+                  render: (r) => (
+                    <StatusBadge
+                      status={r.pipeline === 'physical' ? 'online' : 'simulated'}
+                      label={r.pipeline === 'physical' ? 'Physical' : 'Synthetic'}
+                    />
+                  ),
+                },
                 {
                   key: 'store_name',
-                  label: 'Boutique & Zone',
-                  sortable: true,
+                  label: 'Assigned Logical Zones',
                   render: (r) => (
-                    <span className="text-[12px] text-[#64748B]">
-                      {r.store_name || '-'} / <strong className="font-medium text-[#172033]">{r.zone_name || 'Unassigned'}</strong>
-                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {(r.assignedZones && r.assignedZones.length > 0) ? (
+                        r.assignedZones.slice(0, 3).map((az) => (
+                          <span key={`${r.id}-${az.zone_id}`} className="px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[11px] font-mono text-[#334155]">
+                            {az.zone_code}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-[12px] text-[#64748B]">{r.zone_name || 'Unassigned'}</span>
+                      )}
+                      {r.assignedZones?.length > 3 && (
+                        <span className="text-[11px] text-[#64748B]">+{r.assignedZones.length - 3}</span>
+                      )}
+                    </div>
                   ),
                 },
                 { key: 'ip_address', label: 'IP Address', defaultHidden: true, render: (r) => <span className="font-mono text-[12px]">{r.ip_address || '-'}</span> },
@@ -498,11 +588,130 @@ export default function RfidManagementPage({ mode = 'readers' }) {
                 { key: 'zone_name', label: 'Zone' },
                 { key: 'rssi', label: 'RSSI', align: 'right', render: (e) => (e.rssi !== null ? `${e.rssi} dBm` : '-') },
                 { key: 'status', label: 'Status', render: (e) => <StatusBadge status={e.status} /> },
+                {
+                  key: 'data_source_label',
+                  label: 'Source',
+                  render: (e) => (
+                    <StatusBadge
+                      status={e.pipeline === 'physical' ? 'online' : 'simulated'}
+                      label={e.data_source_label || (e.is_simulated ? 'SIMULATED' : 'PHYSICAL_SKANIXA')}
+                    />
+                  ),
+                },
                 { key: 'event_timestamp', label: 'Timestamp (UTC)', render: (e) => <span className="text-[12px] text-[#64748B]">{e.event_timestamp?.slice(0, 19).replace('T', ' ')}</span> },
               ]}
             />
           )}
         </Card>
+      )}
+
+      {(mode === 'simulation' || mode === 'virtual') && <SimulationStudioPanel />}
+
+      {mode === 'signal-loss' && (
+        <Card
+          title="Signal-Loss Lifecycle Records"
+          subtitle="Note: Inferred signal-loss start reflects missing-read cadence and does not claim exact physical disappearance time."
+        >
+          {loading ? (
+            <LoadingState message="Loading signal-loss records..." />
+          ) : (
+            <DataTable
+              searchValue={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search EPC, product, or reader..."
+              rows={signalLoss.items}
+              pagination={signalLoss}
+              onPageChange={setPage}
+              toolbarExtra={
+                <select
+                  aria-label="Filter by signal-loss status"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-9 px-3 text-[12px] font-medium bg-white border border-[#E2E8F0] rounded-lg text-[#172033]"
+                >
+                  <option value="">All Signal-Loss States</option>
+                  <option value="inferred">Inferred</option>
+                  <option value="confirmed">Confirmed</option>
+                  <option value="recovered">Recovered</option>
+                </select>
+              }
+              columns={[
+                {
+                  key: 'product_name',
+                  label: 'Garment / EPC',
+                  render: (r) => (
+                    <div>
+                      <div className="font-medium text-[#172033]">{r.product_name || r.tag_epc}</div>
+                      <div className="text-[11px] font-mono text-[#64748B]">{r.tag_epc}</div>
+                    </div>
+                  ),
+                },
+                { key: 'zone_name', label: 'Zone', render: (r) => <span>{r.zone_code ? `${r.zone_code} — ${r.zone_name}` : r.zone_name || '—'}</span> },
+                { key: 'reader_code', label: 'Reader', render: (r) => <span className="font-mono text-[12px]">{r.reader_code || '—'}</span> },
+                {
+                  key: 'last_successful_detection_at',
+                  label: 'Last Successful Read',
+                  render: (r) => <span className="font-mono text-[11px] text-[#475569]">{r.last_successful_detection_at?.slice(0, 19).replace('T', ' ')}</span>,
+                },
+                {
+                  key: 'inferred_signal_loss_start_at',
+                  label: 'Inferred Loss Start',
+                  render: (r) => <span className="font-mono text-[11px] text-[#B45309]">{r.inferred_signal_loss_start_at?.slice(0, 19).replace('T', ' ')}</span>,
+                },
+                {
+                  key: 'signal_loss_confirmed_at',
+                  label: 'Confirmed At',
+                  render: (r) => <span className="font-mono text-[11px] text-[#DC2626]">{r.signal_loss_confirmed_at ? r.signal_loss_confirmed_at.slice(0, 19).replace('T', ' ') : 'Pending'}</span>,
+                },
+                {
+                  key: 'missing_duration_sec',
+                  label: 'Missing / Threshold',
+                  align: 'right',
+                  render: (r) => <span className="tabular-nums text-[12px]">{r.missing_duration_sec}s / {r.threshold_sec}s</span>,
+                },
+                { key: 'status', label: 'State', render: (r) => <StatusBadge status={r.status} label={r.status} /> },
+              ]}
+            />
+          )}
+        </Card>
+      )}
+
+      {mode === 'physical' && (
+        loading ? (
+          <LoadingState message="Inspecting Pipeline B physical adapter..." />
+        ) : physicalStatus && (
+          <div className="space-y-5">
+            <Card
+              title={physicalStatus.adapterName}
+              subtitle="Pipeline B — Physical Hardware Ingestion Adapter"
+              action={<StatusBadge status="pending" label={`Status: ${String(physicalStatus.status).toUpperCase()}`} />}
+            >
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-[13px] text-[#92400E]">
+                <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-[#D97706]" />
+                <div>
+                  <p className="font-semibold">Hardware Integration Pending Official Skanixa ZX-OH Documentation</p>
+                  <p className="mt-1 text-[12.5px]">{physicalStatus.pendingNotice}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5">
+                <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
+                  <span className="text-[11px] text-[#64748B] block">Physical Events Ingested</span>
+                  <span className="text-[22px] font-bold text-[#172033] tabular-nums">{physicalStatus.stats.totalEvents}</span>
+                </div>
+                <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
+                  <span className="text-[11px] text-[#64748B] block">Physical Sessions Built</span>
+                  <span className="text-[22px] font-bold text-[#172033] tabular-nums">{physicalStatus.stats.totalSessions}</span>
+                </div>
+                <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
+                  <span className="text-[11px] text-[#64748B] block">Ingestion Endpoint</span>
+                  <span className="text-[12.5px] font-mono font-semibold text-[#2563EB]">{physicalStatus.supportedIngestionEndpoint}</span>
+                  <span className="text-[11px] text-[#64748B] block mt-1">{physicalStatus.authRequirement}</span>
+                </div>
+              </div>
+            </Card>
+          </div>
+        )
       )}
 
       <Drawer

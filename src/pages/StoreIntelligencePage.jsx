@@ -12,7 +12,7 @@ import {
   SectionTabs,
   StatusBadge,
 } from '../components/ui.jsx';
-import { ChartCard, HorizontalBarChart, VerticalBarChart } from '../components/Charts.jsx';
+import { ChartCard, HorizontalBarChart, TrendLineChart, VerticalBarChart } from '../components/Charts.jsx';
 
 export default function StoreIntelligencePage({ mode = 'overview' }) {
   const { filters } = useFilters();
@@ -313,23 +313,58 @@ export default function StoreIntelligencePage({ mode = 'overview' }) {
           )}
 
           {['overview', 'movement'].includes(mode) && (
-            <Card
-              title="Inferred Garment Zone Transitions"
-              subtitle="Recorded when the same product RFID tag moves between zones (e.g., display rack to fitting suite)"
-            >
-              <DataTable
-                rows={data.transitions}
-                emptyTitle="No zone transitions recorded"
-                emptyDescription="Cross-zone movement appears when tagged garments move between adjacent reader zones."
-                columns={[
-                  { key: 'store_name', label: 'Boutique', sortable: true },
-                  { key: 'from_zone', label: 'Origin Zone', render: (t) => <span className="font-medium">{t.from_zone}</span> },
-                  { key: 'arrow', label: '', render: () => <Navigation className="w-3.5 h-3.5 text-[#2563EB] rotate-90" /> },
-                  { key: 'to_zone', label: 'Destination Zone', render: (t) => <span className="font-semibold text-[#172033]">{t.to_zone}</span> },
-                  { key: 'transition_count', label: 'Transitions', align: 'right', sortable: true, render: (t) => <span className="font-semibold text-[#16A34A]">{t.transition_count}</span> },
-                ]}
-              />
-            </Card>
+            <div className="space-y-6">
+              {mode === 'movement' && (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                  <ChartCard
+                    title="Top Zone-to-Zone Garment Flows"
+                    subtitle="Most frequent inferred garment transitions between logical zones"
+                    exportLabels={(data.transitions || []).slice(0, 8).map((t) => `${t.from_zone} -> ${t.to_zone}`)}
+                    exportDatasets={[{ label: 'Transitions', data: (data.transitions || []).slice(0, 8).map((t) => t.transition_count) }]}
+                  >
+                    <HorizontalBarChart
+                      labels={(data.transitions || []).slice(0, 8).map((t) => `${t.from_zone} → ${t.to_zone}`)}
+                      values={(data.transitions || []).slice(0, 8).map((t) => t.transition_count)}
+                      label="Transitions"
+                      color="#2563EB"
+                      height={250}
+                    />
+                  </ChartCard>
+
+                  <ChartCard
+                    title="Product Movement Trends"
+                    subtitle="Daily cross-zone garment transfers over the active reporting window"
+                    exportLabels={(data.movementTrend || []).map((m) => m.date)}
+                    exportDatasets={[{ label: 'Cross-Zone Transfers', data: (data.movementTrend || []).map((m) => m.transitions) }]}
+                  >
+                    <TrendLineChart
+                      labels={(data.movementTrend || []).map((m) => m.date)}
+                      yLabel="Transfers"
+                      height={250}
+                      datasets={[{ label: 'Cross-Zone Transfers', data: (data.movementTrend || []).map((m) => m.transitions), color: '#0D9488', fill: true }]}
+                    />
+                  </ChartCard>
+                </div>
+              )}
+
+              <Card
+                title="Inferred Garment Zone Transitions"
+                subtitle="Recorded when the same product RFID tag moves between logical zones (e.g., display rack to fitting suite)"
+              >
+                <DataTable
+                  rows={data.transitions}
+                  emptyTitle="No zone transitions recorded"
+                  emptyDescription="Cross-zone movement appears when tagged garments move between adjacent reader zones."
+                  columns={[
+                    { key: 'store_name', label: 'Boutique', sortable: true },
+                    { key: 'from_zone', label: 'Origin Zone', render: (t) => <span className="font-medium">{t.from_zone}</span> },
+                    { key: 'arrow', label: '', render: () => <Navigation className="w-3.5 h-3.5 text-[#2563EB] rotate-90" /> },
+                    { key: 'to_zone', label: 'Destination Zone', render: (t) => <span className="font-semibold text-[#172033]">{t.to_zone}</span> },
+                    { key: 'transition_count', label: 'Transitions', align: 'right', sortable: true, render: (t) => <span className="font-semibold text-[#16A34A]">{t.transition_count}</span> },
+                  ]}
+                />
+              </Card>
+            </div>
           )}
         </div>
       )}

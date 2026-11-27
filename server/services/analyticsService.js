@@ -311,19 +311,31 @@ export function createAnalyticsService(db) {
 
   function computePeriodMetrics(filters, startIso, endIso) {
     const evW = buildEventWhere(filters, startIso, endIso, 'e');
-    const totalDetections = db.prepare(`SELECT COUNT(*) AS cnt FROM rfid_events e WHERE ${evW.where}`).get(...evW.params).cnt;
+    const evAgg = db.prepare(`
+      SELECT COUNT(*) AS cnt, COUNT(DISTINCT e.tag_epc) AS unique_epcs
+      FROM rfid_events e
+      WHERE ${evW.where}
+    `).get(...evW.params);
+    const totalDetections = evAgg?.cnt || 0;
+    const uniqueEpcsDetected = evAgg?.unique_epcs || 0;
 
     const sessW = buildSessionWhere(filters, startIso, endIso, 's');
     const sessAgg = db.prepare(`
       SELECT
         COUNT(*) AS total_sessions,
+        SUM(CASE WHEN COALESCE(s.is_qualified, 1) = 1 THEN 1 ELSE 0 END) AS qualified_sessions,
         COUNT(DISTINCT s.product_id) AS unique_products,
+        COUNT(DISTINCT s.rfid_tag_id) AS unique_tags,
         COALESCE(SUM(s.duration_sec), 0) AS total_duration_sec,
         COALESCE(AVG(s.duration_sec), 0) AS avg_duration_sec,
         COALESCE(MAX(s.duration_sec), 0) AS max_duration_sec,
         SUM(CASE WHEN s.classification = 'short' THEN 1 ELSE 0 END) AS short_count,
         SUM(CASE WHEN s.classification = 'medium' THEN 1 ELSE 0 END) AS medium_count,
-        SUM(CASE WHEN s.classification = 'long' THEN 1 ELSE 0 END) AS long_count
+        SUM(CASE WHEN s.classification = 'long' THEN 1 ELSE 0 END) AS long_count,
+        SUM(CASE WHEN s.outcome = 'SOLD' THEN 1 ELSE 0 END) AS sold_count,
+        SUM(CASE WHEN s.outcome = 'TRIED' THEN 1 ELSE 0 END) AS tried_count,
+        SUM(CASE WHEN s.outcome = 'RETURNED' THEN 1 ELSE 0 END) AS returned_count,
+        SUM(CASE WHEN COALESCE(s.outcome, 'UNCLASSIFIED') = 'UNCLASSIFIED' THEN 1 ELSE 0 END) AS unclassified_count
       FROM interaction_sessions s
       WHERE ${sessW.where}
     `).get(...sessW.params);
@@ -333,10 +345,10 @@ export function createAnalyticsService(db) {
         COUNT(*) AS active_products,
         SUM(CASE WHEN sess_cnt > 1 THEN 1 ELSE 0 END) AS repeat_products
       FROM (
-        SELECT s.product_id, COUNT(*) AS sess_cnt
+        SELECT s.rfid_tag_id, COUNT(*) AS sess_cnt
         FROM interaction_sessions s
-        WHERE ${sessW.where}
-        GROUP BY s.product_id
+        WHERE ${sessW.where} AND COALESCE(s.is_qualified, 1) = 1
+        GROUP BY s.rfid_tag_id
       )
     `).get(...sessW.params);
 
@@ -362,6 +374,7 @@ export function createAnalyticsService(db) {
     }
 
     const totalSessions = sessAgg.total_sessions || 0;
+    const qualifiedSessions = sessAgg.qualified_sessions || 0;
     const avgDurationSec = totalSessions > 0 ? Number((sessAgg.avg_duration_sec || 0).toFixed(1)) : null;
 
     const catClauses = ['p.deleted_at IS NULL', 'p.is_active = 1'];
@@ -385,9 +398,16 @@ export function createAnalyticsService(db) {
       WHERE ${catClauses.join(' AND ')}
     `).get(...catParams).cnt;
 
+    const totalTaggedGarments = db.prepare(`
+      SELECT COUNT(DISTINCT t.id) AS cnt
+      FROM rfid_tags t
+      JOIN products p ON p.id = t.product_id
+      WHERE ${catClauses.join(' AND ')} AND t.status = 'assigned'
+    `).get(...catParams).cnt;
+
     const topProduct = db.prepare(`
       SELECT p.id, p.name, p.sku, p.department, c.name AS category_name,
-             COALESCE(NULLIF(p.subcategory, ''), p.dress_type) AS subcategory,
+             COALESCE(NULLIF(p.garment_type, ''), NULLIF(p.subcategory, ''), p.dress_type) AS subcategory,
              COALESCE(p.size, p.dress_size) AS size,
              COALESCE(p.color, p.dress_color) AS color,
              p.dress_type, p.dress_size, p.dress_color, p.image_url, COUNT(*) AS sessions
@@ -403,9 +423,12 @@ export function createAnalyticsService(db) {
     return {
       totalDetections,
       totalSessions,
+      qualifiedSessions,
       uniqueProducts: sessAgg.unique_products || 0,
+      uniqueEpcsDetected: Math.max(uniqueEpcsDetected, sessAgg.unique_tags || 0),
       uniqueDresses: sessAgg.unique_products || 0,
       totalCatalogProducts,
+      totalTaggedGarments,
       totalCatalogDresses: totalCatalogProducts,
       totalDurationSec: Number((sessAgg.total_duration_sec || 0).toFixed(1)),
       avgDurationSec,
@@ -414,6 +437,10 @@ export function createAnalyticsService(db) {
       shortCount: sessAgg.short_count || 0,
       mediumCount: sessAgg.medium_count || 0,
       longCount: sessAgg.long_count || 0,
+      soldCount: sessAgg.sold_count || 0,
+      triedCount: sessAgg.tried_count || 0,
+      returnedCount: sessAgg.returned_count || 0,
+      unclassifiedCount: sessAgg.unclassified_count || 0,
       repeatInteractionRate: repeatRate,
       repeatDenominator: repeatStats.active_products || 0,
       repeatNumerator: repeatStats.repeat_products || 0,
@@ -528,7 +555,7 @@ export function createAnalyticsService(db) {
     }
     const rWhere = rClauses.join(' AND ');
     const readerRows = db.prepare(`SELECT r.status, COUNT(*) AS cnt FROM rfid_readers r WHERE ${rWhere} GROUP BY r.status`).all(...rParams);
-    const readerStatusMap = { online: 0, offline: 0, warning: 0, unknown: 0 };
+    const readerStatusMap = { online: 0, offline: 0, disconnected: 0, warning: 0, unknown: 0, simulated: 0 };
     for (const row of readerRows) readerStatusMap[row.status] = row.cnt;
     const totalReaders = Object.values(readerStatusMap).reduce((a, b) => a + b, 0);
 
@@ -679,14 +706,28 @@ export function createAnalyticsService(db) {
     ];
 
     const readersFleet = db.prepare(`
-      SELECT r.id, r.reader_code, r.name, r.status, r.last_heartbeat_at, r.last_event_at, r.is_live_hardware,
-             st.name AS store_name, z.name AS zone_name
+      SELECT r.id, r.reader_code, r.name, r.status, r.pipeline, r.integration_mode, r.last_heartbeat_at, r.last_event_at, r.is_live_hardware,
+             st.name AS store_name, z.name AS zone_name, z.code AS zone_code
       FROM rfid_readers r
       LEFT JOIN stores st ON st.id = r.store_id
       LEFT JOIN store_zones z ON z.id = r.store_zone_id
       WHERE ${rWhere}
-      ORDER BY CASE r.status WHEN 'offline' THEN 0 WHEN 'warning' THEN 1 WHEN 'unknown' THEN 2 ELSE 3 END, r.reader_code ASC
+      ORDER BY CASE r.status WHEN 'offline' THEN 0 WHEN 'disconnected' THEN 1 WHEN 'warning' THEN 2 WHEN 'unknown' THEN 3 WHEN 'simulated' THEN 4 ELSE 5 END, r.reader_code ASC
     `).all(...rParams);
+
+    const evW = buildEventWhere(filters, range.startIso, range.endIso, 'e');
+    const recentEvents = db.prepare(`
+      SELECT e.id, e.event_uid, e.tag_epc, e.reader_code, e.event_type, e.status, e.rssi,
+             e.event_timestamp, e.pipeline, e.data_source_label, e.is_simulated, e.is_baseline,
+             p.name AS product_name, p.sku AS product_sku, p.department,
+             z.code AS zone_code, z.name AS zone_name
+      FROM rfid_events e
+      LEFT JOIN products p ON p.id = e.product_id
+      LEFT JOIN store_zones z ON z.id = e.store_zone_id
+      WHERE ${evW.where}
+      ORDER BY e.event_timestamp DESC, e.id DESC
+      LIMIT 15
+    `).all(...evW.params);
 
     const productDistribution = rankedProducts.map((d) => ({
       id: d.id,
@@ -827,65 +868,108 @@ export function createAnalyticsService(db) {
       kpis: [
         {
           id: 'total_detections',
-          title: 'Total RFID Detections – Fashion Products',
+          title: 'Total RFID Detections',
           value: current.totalDetections,
           previousValue: previous.totalDetections,
           changePct: calcGrowthPct(current.totalDetections, previous.totalDetections),
           unit: 'reads',
-          definition: 'Total valid RFID tag detection events mapped to active fashion products.',
+          definition: 'Total valid RFID tag detection events mapped to active fashion garments.',
+        },
+        {
+          id: 'total_tagged_garments',
+          title: 'Total Tagged Garments',
+          value: current.totalTaggedGarments,
+          subValue: `${current.totalCatalogProducts} active SKUs in catalog`,
+          previousValue: null,
+          changePct: null,
+          unit: 'garments',
+          definition: 'Active fashion garments with assigned RFID EPC tags in selected store/collection scope.',
         },
         {
           id: 'total_sessions',
-          title: 'Total Product Interaction Sessions',
-          value: current.totalSessions,
-          previousValue: previous.totalSessions,
-          changePct: calcGrowthPct(current.totalSessions, previous.totalSessions),
+          title: 'Qualified Product Interactions',
+          value: current.qualifiedSessions,
+          previousValue: previous.qualifiedSessions,
+          changePct: calcGrowthPct(current.qualifiedSessions, previous.qualifiedSessions),
           unit: 'sessions',
-          definition: `Qualified garment pickup/interaction sessions (${rules.inactivityTimeoutSec}s inactivity timeout).`,
+          definition: `Sessions satisfying configured qualification rules (${rules.inactivityTimeoutSec}s inactivity timeout).`,
         },
         {
           id: 'unique_dresses',
-          title: 'Unique Products Interacted With',
-          value: current.uniqueProducts,
-          subValue: `${current.uniqueProducts} of ${current.totalCatalogProducts} active catalog SKUs`,
-          previousValue: previous.uniqueProducts,
-          changePct: calcGrowthPct(current.uniqueProducts, previous.uniqueProducts),
-          unit: 'SKUs',
-          definition: 'Distinct fashion SKUs with at least one qualified interaction session in period.',
+          title: 'Unique Products Detected',
+          value: current.uniqueEpcsDetected,
+          subValue: `${current.uniqueProducts} of ${current.totalCatalogProducts} catalog SKUs`,
+          previousValue: previous.uniqueEpcsDetected,
+          changePct: calcGrowthPct(current.uniqueEpcsDetected, previous.uniqueEpcsDetected),
+          unit: 'EPCs',
+          definition: 'Distinct RFID EPCs detected in valid events during the selected period.',
         },
         {
           id: 'avg_duration',
-          title: 'Average Product Interaction Duration',
+          title: 'Average Interaction Duration',
           value: current.avgDurationSec,
           previousValue: previous.avgDurationSec,
           changePct: current.avgDurationSec !== null && previous.avgDurationSec !== null ? calcGrowthPct(current.avgDurationSec, previous.avgDurationSec) : null,
           unit: 'sec',
           subValue: current.totalSessions > 0 ? `Median: ${current.medianDurationSec}s • ${current.longCount} deep (>60s)` : 'No qualifying sessions',
-          definition: 'Mean elapsed duration per qualified product interaction session (N/A when zero sessions).',
+          definition: 'Total valid session duration divided by valid interaction sessions (N/A when zero sessions).',
         },
         {
           id: 'repeat_rate',
-          title: 'Repeat Product Interaction Rate',
+          title: 'Repeat Garment Engagement',
           value: current.repeatInteractionRate,
           previousValue: previous.totalSessions > 0 ? previous.repeatInteractionRate : null,
           changePct: current.repeatInteractionRate !== null && previous.repeatInteractionRate !== null ? calcGrowthPct(current.repeatInteractionRate, previous.repeatInteractionRate) : null,
           unit: '%',
-          subValue: current.repeatDenominator > 0 ? `${current.repeatNumerator} of ${current.repeatDenominator} interacted products` : 'No interacted products',
+          subValue: current.repeatDenominator > 0 ? `${current.repeatNumerator} of ${current.repeatDenominator} garments` : 'No interacted garments',
           definition: current.repeatDenominator > 0
-            ? `Share of interacted SKUs (${current.repeatNumerator}/${current.repeatDenominator}) with >1 qualified session in period.`
-            : 'Share of interacted SKUs with >1 qualified session (N/A when 0 interacted SKUs).',
-        },
-        {
-          id: 'active_readers',
-          title: 'Active RFID Readers',
-          value: readerStatusMap.online,
-          subValue: `${totalReaders} configured • ${readerStatusMap.warning} warn • ${readerStatusMap.offline} offline`,
-          previousValue: null,
-          changePct: null,
-          unit: 'readers',
-          definition: 'RFID readers currently reporting online status across boutique zones.',
+            ? `Garments with >1 qualifying session (${current.repeatNumerator}/${current.repeatDenominator}) divided by garments with >=1 qualifying session.`
+            : 'Garments with multiple qualifying sessions divided by garments with >=1 qualifying session.',
         },
       ],
+      outcomeKpis: [
+        {
+          id: 'sold_items',
+          title: 'Sold Items',
+          outcome: 'SOLD',
+          value: current.soldCount,
+          previousValue: previous.soldCount,
+          changePct: calcGrowthPct(current.soldCount, previous.soldCount),
+          unit: 'sessions',
+          definition: 'Sessions supported by simulated or real POS sale confirmation evidence.',
+        },
+        {
+          id: 'tried_items',
+          title: 'Tried Items',
+          outcome: 'TRIED',
+          value: current.triedCount,
+          previousValue: previous.triedCount,
+          changePct: calcGrowthPct(current.triedCount, previous.triedCount),
+          unit: 'sessions',
+          definition: 'Sessions with fitting-room zone detection evidence (Z03/Z04).',
+        },
+        {
+          id: 'returned_items',
+          title: 'Returned Items',
+          outcome: 'RETURNED',
+          value: current.returnedCount,
+          previousValue: previous.returnedCount,
+          changePct: calcGrowthPct(current.returnedCount, previous.returnedCount),
+          unit: 'sessions',
+          definition: `Sessions returning to display racks under configured return rule (${rules.returnRuleThresholdSec}s).`,
+        },
+        {
+          id: 'unclassified_items',
+          title: 'Unclassified Items',
+          outcome: 'UNCLASSIFIED',
+          value: current.unclassifiedCount,
+          previousValue: previous.unclassifiedCount,
+          changePct: calcGrowthPct(current.unclassifiedCount, previous.unclassifiedCount),
+          unit: 'sessions',
+          definition: 'Sessions without sufficient POS, fitting-room, or return evidence.',
+        },
+      ],
+      recentEvents,
       charts: {
         interactionTrend: {
           daily: dailyTrend,
@@ -979,8 +1063,8 @@ export function createAnalyticsService(db) {
       insights.push({
         type: 'peak_hour',
         severity: 'info',
-        title: `Peak Shopping Hour: ${topHour.label}–${String(nextHour).padStart(2, '0')}:00`,
-        summary: `Customer garment interactions peaked at ${topHour.label} (${tzLabel}) with ${topHour.sessions} qualified sessions over the ${range.spanDays}-day window.`,
+        title: `Peak Activity Hour: ${topHour.label}–${String(nextHour).padStart(2, '0')}:00`,
+        summary: `Garment interaction volume peaked at ${topHour.label} (${tzLabel}) with ${topHour.sessions} qualified sessions over the ${range.spanDays}-day window.`,
         metric: `${topHour.sessions} sessions`,
       });
     }
@@ -1036,6 +1120,10 @@ export function createAnalyticsService(db) {
     if (rawFilters.classification) {
       extraClauses.push('s.classification = ?');
       extraParams.push(rawFilters.classification);
+    }
+    if (rawFilters.outcome) {
+      extraClauses.push('s.outcome = ?');
+      extraParams.push(String(rawFilters.outcome).toUpperCase());
     }
     if (rawFilters.search) {
       const q = `%${String(rawFilters.search).trim()}%`;
@@ -1112,35 +1200,40 @@ export function createAnalyticsService(db) {
       posWhere.push('store_id = ?');
       posParams.push(filters.storeId);
     }
+    if (filters.dataSource === 'live' || filters.dataSource === 'physical') {
+      posWhere.push("pipeline = 'physical'");
+    } else if (filters.dataSource === 'simulated') {
+      posWhere.push("pipeline = 'synthetic'");
+    }
     const posPurchases = db.prepare(`SELECT COUNT(*) AS cnt FROM pos_transactions WHERE ${posWhere.join(' AND ')}`).get(...posParams).cnt;
     const deepEngagements = current.mediumCount + current.longCount;
 
     const funnel = [
       {
-        stage: 'Raw Garment RFID Reads',
+        stage: 'Valid Garment RFID Reads',
         count: current.totalDetections,
         basis: 'Observed',
-        description: 'Valid RFID detection events recorded for active fashion SKUs.',
+        description: 'Valid RFID detection events mapped to active fashion garments.',
       },
       {
         stage: 'Qualified Product Sessions',
-        count: current.totalSessions,
+        count: current.qualifiedSessions,
         basis: 'Sessionized',
-        description: `Reads grouped with ${rules.inactivityTimeoutSec}s timeout & ${rules.duplicateWindowSec}s burst dedup.`,
+        description: `Reads grouped with ${rules.inactivityTimeoutSec}s timeout & ${rules.duplicateWindowSec}s duplicate suppression.`,
       },
       {
-        stage: 'Sustained Customer Interest',
-        count: deepEngagements,
+        stage: 'Fitting-Room & Deep Engagement',
+        count: current.triedCount + current.returnedCount + current.soldCount || deepEngagements,
         basis: 'Inferred',
-        description: `Garment interactions exceeding ${rules.shortMaxSec}s (medium + long duration).`,
+        description: `Garments tried in fitting suites (${current.triedCount} TRIED, ${current.returnedCount} RETURNED) or deep engagement (> ${rules.mediumMaxSec}s).`,
       },
       {
-        stage: 'Verified POS Purchases',
+        stage: 'POS-Confirmed Sales',
         count: posPurchases > 0 ? posPurchases : null,
-        basis: posPurchases > 0 ? 'POS Verified' : 'Not Connected',
+        basis: posPurchases > 0 ? 'POS Confirmed' : 'Not Connected',
         description: posPurchases > 0
-          ? 'Verified fashion checkout transactions from connected POS data.'
-          : 'POS data is not connected. RFID interaction alone does not establish purchase conversion.',
+          ? `${posPurchases} POS-confirmed sale records matching RFID tags (never inferred from signal loss alone).`
+          : 'No POS sale records in selected source/window. RFID signal loss alone does not classify a sale.',
       },
     ];
 
@@ -1152,6 +1245,12 @@ export function createAnalyticsService(db) {
         ...current,
         interactionsPerHour: Number((current.totalSessions / (range.spanDays * 24)).toFixed(2)),
       },
+      outcomeBreakdown: [
+        { outcome: 'SOLD', count: current.soldCount },
+        { outcome: 'TRIED', count: current.triedCount },
+        { outcome: 'RETURNED', count: current.returnedCount },
+        { outcome: 'UNCLASSIFIED', count: current.unclassifiedCount },
+      ],
       sessions: {
         items: sessions,
         total,
@@ -1386,7 +1485,13 @@ export function createAnalyticsService(db) {
 
     const zones = db.prepare(`
       SELECT z.*, st.name AS store_name, st.code AS store_code, st.timezone AS store_timezone,
-             (SELECT COUNT(*) FROM rfid_readers r WHERE r.store_zone_id = z.id AND r.deleted_at IS NULL AND r.is_active = 1) AS reader_count,
+             (
+               SELECT COUNT(DISTINCT r.id)
+               FROM rfid_readers r
+               LEFT JOIN reader_zone_assignments rza ON rza.reader_id = r.id AND rza.is_active = 1
+               WHERE (r.store_zone_id = z.id OR rza.store_zone_id = z.id)
+                 AND r.deleted_at IS NULL AND r.is_active = 1
+             ) AS reader_count,
              COUNT(s.id) AS sessions,
              COALESCE(SUM(s.detection_count), 0) AS detections,
              ROUND(COALESCE(AVG(s.duration_sec), 0), 1) AS avg_duration_sec
@@ -1431,10 +1536,12 @@ export function createAnalyticsService(db) {
       }
 
       const readers = db.prepare(`
-        SELECT id, reader_code, name, status, is_live_hardware
-        FROM rfid_readers
-        WHERE store_zone_id = ? AND deleted_at IS NULL AND is_active = 1
-      `).all(z.id);
+        SELECT DISTINCT r.id, r.reader_code, r.name, r.status, r.pipeline, r.is_live_hardware
+        FROM rfid_readers r
+        LEFT JOIN reader_zone_assignments rza ON rza.reader_id = r.id AND rza.is_active = 1
+        WHERE (r.store_zone_id = ? OR rza.store_zone_id = ?) AND r.deleted_at IS NULL AND r.is_active = 1
+        ORDER BY r.reader_code ASC
+      `).all(z.id, z.id);
 
       const zoneTz = getSafeTimezone(z.store_timezone || timezone.primaryTimezone);
       return {
@@ -1459,13 +1566,22 @@ export function createAnalyticsService(db) {
       LIMIT 20
     `).all(...curW.params);
 
+    const movementTrend = db.prepare(`
+      SELECT substr(s.first_detected_at, 1, 10) AS date, COUNT(*) AS transitions
+      FROM interaction_sessions s
+      WHERE ${curW.where} AND s.previous_zone_id IS NOT NULL
+      GROUP BY date
+      ORDER BY date ASC
+    `).all(...curW.params);
+
     return {
       range,
       timezone,
       totalSessions,
-      layoutNote: "Zone layout tiles represent an illustrative boutique floor grid scaled by actual Men's & Women's fashion interaction sessions.",
+      layoutNote: 'Logical simulation zones (Z01–Z06) scaled by garment interaction sessions; not confirmed physical reader coverage.',
       zones: enrichedZones,
       transitions,
+      movementTrend,
     };
   }
 

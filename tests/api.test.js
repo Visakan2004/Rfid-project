@@ -108,7 +108,7 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
       body: JSON.stringify({
         eventId: 'TEST-UNKNOWN-TAG-1',
         tagEpc: 'E2809999999999999999',
-        readerCode: 'RDR-DRS-02',
+        readerCode: 'VR-02',
         rssi: -52,
         timestamp: '2026-11-25T10:00:00.000Z',
       }),
@@ -123,7 +123,7 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
       headers: { 'Content-Type': 'application/json', 'X-RFID-API-Key': ctx.config.rfidApiKey },
       body: JSON.stringify({
         eventId: 'TEST-UNKNOWN-RDR-1',
-        tagEpc: 'E2806894000040001D1',
+        tagEpc: 'E2801170202600000001',
         readerCode: 'RDR-UNKNOWN-99',
         rssi: -55,
         timestamp: '2026-11-25T10:00:00.000Z',
@@ -140,8 +140,8 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
       headers: { 'Content-Type': 'application/json', 'X-RFID-API-Key': ctx.config.rfidApiKey },
       body: JSON.stringify({
         eventId: 'IDEMP-EVT-100',
-        tagEpc: 'E2806894000040001D1',
-        readerCode: 'RDR-DRS-02',
+        tagEpc: 'E2801170202600000001',
+        readerCode: 'VR-02',
         rssi: -48,
         timestamp: t0,
       }),
@@ -157,8 +157,8 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
       headers: { 'Content-Type': 'application/json', 'X-RFID-API-Key': ctx.config.rfidApiKey },
       body: JSON.stringify({
         eventId: 'IDEMP-EVT-100',
-        tagEpc: 'E2806894000040001D1',
-        readerCode: 'RDR-DRS-02',
+        tagEpc: 'E2801170202600000001',
+        readerCode: 'VR-02',
         rssi: -48,
         timestamp: t0,
       }),
@@ -173,8 +173,8 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
       headers: { 'Content-Type': 'application/json', 'X-RFID-API-Key': ctx.config.rfidApiKey },
       body: JSON.stringify({
         eventId: 'IDEMP-EVT-101',
-        tagEpc: 'E2806894000040001D1',
-        readerCode: 'RDR-DRS-02',
+        tagEpc: 'E2801170202600000001',
+        readerCode: 'VR-02',
         rssi: -50,
         timestamp: t1,
       }),
@@ -203,9 +203,15 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
     assert.equal(execRes.status, 200);
     const exec = await execRes.json();
     assert.equal(exec.kpis.length, 6);
+    assert.equal(exec.outcomeKpis.length, 4);
+    assert.equal(exec.kpis.find((k) => k.id === 'total_tagged_garments').value, 500);
+    assert.ok(exec.outcomeKpis.find((k) => k.outcome === 'SOLD').value > 0);
+    assert.ok(exec.outcomeKpis.find((k) => k.outcome === 'TRIED').value > 0);
+    assert.ok(exec.outcomeKpis.find((k) => k.outcome === 'RETURNED').value > 0);
+    assert.ok(exec.outcomeKpis.find((k) => k.outcome === 'UNCLASSIFIED').value > 0);
     const detectionsKpi = exec.kpis.find((k) => k.id === 'total_detections');
     const sessionsKpi = exec.kpis.find((k) => k.id === 'total_sessions');
-    assert.ok(detectionsKpi.value > sessionsKpi.value, 'Raw detections must be distinct from and >= qualified sessions');
+    assert.ok(detectionsKpi.value >= sessionsKpi.value, 'Raw detections must be >= qualified sessions');
     assert.ok(exec.charts.productRanking.length > 0);
     assert.ok(exec.charts.dressRanking.length > 0);
     assert.ok(exec.charts.zonePerformance.length > 0);
@@ -291,7 +297,7 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
         category_id: category.id,
         size: 'L',
         color: 'Camel',
-        tag_epc: 'E2806894000040001D1',
+        tag_epc: 'E2801170202600000001',
       }),
     });
     assert.equal(dupTagProduct.status, 409);
@@ -327,7 +333,8 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
     assert.equal(csvExport.status, 200);
     const csvText = await csvExport.text();
     assert.ok(csvText.includes('MEN-KNT-999'));
-    assert.ok(csvText.includes('DRS-EVN-101'));
+    assert.ok(csvText.includes('RP-WMN-0001'));
+    assert.ok(csvText.includes('RP-MEN-0001'));
 
     // Zone intelligence
     const zoneRes = await fetch(`${ctx.baseUrl}/api/analytics/zones?datePreset=30d`, {

@@ -16,9 +16,13 @@ import {
   Shield,
   Sliders,
   User,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useFilters } from '../context/FilterContext.jsx';
+import { useWebSocket } from '../context/WebSocketContext.jsx';
 import { ADMIN_NAV, MAIN_NAV, SETTINGS_NAV, findBreadcrumb } from '../config/navigation.js';
 import { apiRequest } from '../api/client.js';
 import CommandPalette from './CommandPalette.jsx';
@@ -134,6 +138,8 @@ function SidebarNavContent({
 
 export default function Layout({ children }) {
   const { user, logout, hasPermission } = useAuth();
+  const { filters } = useFilters();
+  const { status: wsStatus } = useWebSocket();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -383,6 +389,59 @@ export default function Layout({ children }) {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              <div
+                title={
+                  filters.dataSource === 'live'
+                    ? 'Filtering Physical Hardware Telemetry Only'
+                    : filters.dataSource === 'simulated'
+                      ? 'Filtering Simulated Telemetry Only'
+                      : 'Showing Combined Telemetry (Pipeline-Tagged)'
+                }
+                className="hidden xl:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-medium text-[#475569]"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    filters.dataSource === 'live'
+                      ? 'bg-[#16A34A]'
+                      : filters.dataSource === 'simulated'
+                        ? 'bg-[#2563EB]'
+                        : 'bg-[#64748B]'
+                  }`}
+                />
+                <span>
+                  {filters.dataSource === 'live'
+                    ? 'Source: Physical'
+                    : filters.dataSource === 'simulated'
+                      ? 'Source: Simulated'
+                      : 'Source: All'}
+                </span>
+              </div>
+
+              <div
+                aria-label={`WebSocket ${wsStatus}`}
+                title={`Live Telemetry Socket: ${wsStatus}`}
+                className={`hidden md:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-[11px] font-medium ${
+                  wsStatus === 'connected'
+                    ? 'bg-emerald-50 border-emerald-200 text-[#15803D]'
+                    : wsStatus === 'connecting'
+                      ? 'bg-amber-50 border-amber-200 text-[#B45309]'
+                      : 'bg-red-50 border-red-200 text-[#DC2626]'
+                }`}
+              >
+                {wsStatus === 'connected' ? (
+                  <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {wsStatus === 'connected'
+                    ? 'WS Connected'
+                    : wsStatus === 'connecting'
+                      ? 'WS Connecting'
+                      : 'WS Disconnected'}
+                </span>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}

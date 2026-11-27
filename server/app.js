@@ -9,6 +9,8 @@ import { createRateLimiter } from './middleware/rateLimit.js';
 import { createErrorHandler } from './middleware/errorHandler.js';
 import { createAuthRoutes } from './routes/authRoutes.js';
 import { createRfidService } from './services/rfidService.js';
+import { createSimulationService } from './services/simulationService.js';
+import { createPhysicalAdapterService } from './services/physicalAdapterService.js';
 import { createAnalyticsService } from './services/analyticsService.js';
 import { createOverheadRfidService } from './services/overheadRfidService.js';
 import { createReportService } from './services/reportService.js';
@@ -59,8 +61,20 @@ export function createApp({ db, config, logger, wsService = null }) {
     windowMs: config.loginRateLimitWindowMin * 60 * 1000,
     keyFn: (req) => `${req.ip || 'unknown'}:${req.path}`,
   });
+  const ingestRateLimiter = createRateLimiter({
+    maxRequests: 600,
+    windowMs: 60 * 1000,
+    keyFn: (req) => `${req.ip || 'unknown'}:rfid-ingest`,
+  });
+  const exportRateLimiter = createRateLimiter({
+    maxRequests: 40,
+    windowMs: 60 * 1000,
+    keyFn: (req) => `${req.ip || 'unknown'}:report-export`,
+  });
 
   const rfidService = createRfidService(db, { wsService, logger });
+  const simulationService = createSimulationService(db, { rfidService, wsService, logger });
+  const physicalAdapterService = createPhysicalAdapterService(db, { rfidService });
   const analyticsService = createAnalyticsService(db);
   const overheadRfidService = createOverheadRfidService(db);
   const reportService = createReportService(db, analyticsService, overheadRfidService);
@@ -74,9 +88,12 @@ export function createApp({ db, config, logger, wsService = null }) {
   });
 
   app.use('/api/auth', createAuthRoutes({ authService, authMiddleware, loginRateLimiter, config }));
-  app.use('/api/rfid', createRfidRoutes({ db, config, authMiddleware, rfidService }));
+  app.use('/api/rfid/ingest', ingestRateLimiter);
+  app.use('/api/rfid/physical/ingest', ingestRateLimiter);
+  app.use('/api/rfid', createRfidRoutes({ db, config, authMiddleware, rfidService, simulationService, physicalAdapterService }));
   app.use('/api/analytics', createAnalyticsRoutes({ db, authMiddleware, analyticsService, overheadRfidService }));
   app.use('/api/catalog', createProductStoreRoutes({ db, config, authMiddleware }));
+  app.use('/api/reports/export', exportRateLimiter);
   app.use('/api/reports', createReportRoutes({ db, authMiddleware, reportService }));
   app.use('/api/admin', createAdminRoutes({ db, authService, authMiddleware }));
   app.use('/api', createSettingsRoutes({ db, authMiddleware }));
@@ -95,5 +112,5 @@ export function createApp({ db, config, logger, wsService = null }) {
 
   app.use(createErrorHandler(logger, config.isProduction));
 
-  return { app, authService, authMiddleware, rfidService, analyticsService, overheadRfidService, reportService };
+  return { app, authService, authMiddleware, rfidService, simulationService, physicalAdapterService, analyticsService, overheadRfidService, reportService };
 }

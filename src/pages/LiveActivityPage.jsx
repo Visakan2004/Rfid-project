@@ -3,6 +3,7 @@ import { Activity, Pause, Play, Radio, RefreshCw, Shirt, WifiOff, Zap } from 'lu
 import { apiRequest } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { useWebSocket } from '../context/WebSocketContext.jsx';
 import {
   Button,
   Card,
@@ -16,12 +17,12 @@ import {
 
 export default function LiveActivityPage() {
   const { hasPermission } = useAuth();
+  const { status: wsStatus, subscribe } = useWebSocket();
   const toast = useToast();
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [liveMode, setLiveMode] = useState(true);
-  const [wsConnected, setWsConnected] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [simBusy, setSimBusy] = useState(false);
   const liveRef = useRef(liveMode);
@@ -45,29 +46,21 @@ export default function LiveActivityPage() {
   }, [loadSnapshot]);
 
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${protocol}://${window.location.host}/ws`);
-    ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
-    ws.onerror = () => setWsConnected(false);
-    ws.onmessage = (msg) => {
-      if (!liveRef.current) return;
-      try {
-        const parsed = JSON.parse(msg.data);
-        if (parsed.type === 'rfid:event' && parsed.payload?.event) {
-          setSnapshot((prev) =>
-            prev ? { ...prev, recentEvents: [parsed.payload.event, ...prev.recentEvents].slice(0, 25) } : prev
-          );
-          setLastUpdated(new Date().toISOString());
-        } else if (parsed.type === 'rfid:reader_status') {
-          loadSnapshot();
-        }
-      } catch {
-        // ignore parse errors
-      }
+    const unsub1 = subscribe('rfid:event', (payload) => {
+      if (!liveRef.current || !payload?.event) return;
+      setSnapshot((prev) =>
+        prev ? { ...prev, recentEvents: [payload.event, ...prev.recentEvents].slice(0, 25) } : prev
+      );
+      setLastUpdated(new Date().toISOString());
+    });
+    const unsub2 = subscribe('rfid:reader_status', () => {
+      if (liveRef.current) loadSnapshot();
+    });
+    return () => {
+      unsub1();
+      unsub2();
     };
-    return () => ws.close();
-  }, [loadSnapshot]);
+  }, [subscribe, loadSnapshot]);
 
   useEffect(() => {
     if (!liveMode) return;
@@ -96,8 +89,8 @@ export default function LiveActivityPage() {
         subtitle="Real-time stream of Men's & Women's fashion RFID tag reads, reader heartbeats, and session updates."
         badge={
           <StatusBadge
-            status={wsConnected ? 'online' : 'warning'}
-            label={wsConnected ? 'WebSocket Connected' : 'Polling Mode'}
+            status={wsStatus === 'connected' ? 'online' : wsStatus === 'connecting' ? 'connecting' : 'disconnected'}
+            label={wsStatus === 'connected' ? 'WebSocket Connected' : wsStatus === 'connecting' ? 'WebSocket Connecting' : 'WebSocket Disconnected'}
           />
         }
         actions={

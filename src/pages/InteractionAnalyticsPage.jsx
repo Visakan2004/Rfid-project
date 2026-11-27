@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Clock, Filter, Info, Layers, Navigation, Radio, Repeat, Shirt } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Clock, Filter, Info, Layers, Navigation, Repeat, Shirt } from 'lucide-react';
 import { apiRequest, buildQuery } from '../api/client.js';
 import { useFilters } from '../context/FilterContext.jsx';
 import DressDetailDrawer from '../components/DressDetailDrawer.jsx';
@@ -27,6 +28,7 @@ import {
 
 export default function InteractionAnalyticsPage({ mode = 'overview' }) {
   const { filters } = useFilters();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState(null);
   const [prefsData, setPrefsData] = useState(null);
   const [zonesData, setZonesData] = useState(null);
@@ -36,10 +38,16 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [classification, setClassification] = useState('');
+  const [outcome, setOutcome] = useState(() => searchParams.get('outcome') || '');
   const [sortBy, setSortBy] = useState('first_detected_at');
   const [sortDir, setSortDir] = useState('DESC');
   const [selectedSession, setSelectedSession] = useState(null);
   const [selectedProductId, setSelectedProductId] = useState(null);
+
+  useEffect(() => {
+    const paramOutcome = searchParams.get('outcome') || '';
+    setOutcome(paramOutcome);
+  }, [searchParams]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -51,6 +59,7 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
         pageSize: 20,
         search,
         classification,
+        outcome,
         sortBy,
         sortDir,
       });
@@ -85,11 +94,11 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
     } finally {
       setLoading(false);
     }
-  }, [filters, mode, page, search, classification, sortBy, sortDir]);
+  }, [filters, mode, page, search, classification, outcome, sortBy, sortDir]);
 
   useEffect(() => {
     setPage(1);
-  }, [filters, search, classification, mode]);
+  }, [filters, search, classification, outcome, mode]);
 
   useEffect(() => {
     loadData();
@@ -97,38 +106,38 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
 
   const titles = {
     overview: {
-      title: 'Customer Engagement',
-      subtitle: 'Interaction frequency, daily session velocity, and qualified reads vs raw tag pings.',
+      title: 'Product Engagement',
+      subtitle: 'Garment interaction frequency, daily session velocity, and qualified reads vs raw tag pings.',
     },
     preferences: {
-      title: 'Dress & Product Preferences',
-      subtitle: "Most interacted Men's & Women's products, colours, sizes, and garment styles.",
+      title: 'Product Preferences',
+      subtitle: "Most interacted Men's & Women's garments, colours, sizes, and garment styles.",
     },
     duration: {
       title: 'Interaction Duration',
-      subtitle: 'Average, median, and sustained interaction duration distributions across products.',
+      subtitle: 'Average, median, and sustained interaction duration distributions across garments.',
     },
     sessions: {
       title: 'Shopping Behaviour',
-      subtitle: 'Hourly browsing patterns, store zone activity, and individual interaction sessions.',
+      subtitle: 'Garment handling patterns, fitting-room outcomes, zone activity, and interaction sessions.',
     },
     repeat: {
       title: 'Repeat Engagement',
-      subtitle: 'Garments generating repeated qualified customer pickups within the measurement period.',
+      subtitle: 'Garments generating multiple qualified interaction sessions within the selected period.',
     },
     'product-engagement': {
       title: 'Engagement Segmentation',
-      subtitle: 'Classify interaction sessions into Short, Medium, and Long engagement levels.',
+      subtitle: 'Classify garment interaction sessions into Short, Medium, and Long engagement levels.',
     },
     funnel: {
-      title: 'Customer Journey Analysis',
-      subtitle: 'Aggregated garment movement across instrumented RFID zones and engagement stages.',
+      title: 'Product Journey',
+      subtitle: 'Supported garment movement across logical RFID zones Z01–Z06 and evidence-based outcomes.',
     },
     'visit-trends': {
-      title: 'Customer Engagement Trends',
-      subtitle: 'Daily qualified product sessions and distinct active tag clusters over time.',
+      title: 'Product Engagement Trends',
+      subtitle: 'Daily qualified product sessions and distinct active garment EPCs over time.',
     },
-  }[mode] || { title: 'Customer Analysis', subtitle: '' };
+  }[mode] || { title: 'Product Interactions', subtitle: '' };
 
   const sizes = prefsData?.breakdowns?.sizes || [];
   const rawColors = prefsData?.breakdowns?.colors || [];
@@ -143,16 +152,16 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
 
   return (
     <div className="space-y-6">
-      <SectionTabs section="customer_analysis" />
+      <SectionTabs section="product_interactions" />
       <PageHeader title={titles.title} subtitle={titles.subtitle} />
       <FilterBar />
 
-      {loading && <LoadingState message="Analyzing customer interaction telemetry..." />}
+      {loading && <LoadingState message="Analyzing garment interaction telemetry..." />}
       {!loading && error && <ErrorState message={error} onRetry={loadData} />}
 
       {!loading && !error && data && (
         <div className="space-y-6">
-          {/* 4 Essential Customer Analysis KPIs */}
+          {/* 4 Essential Product Interactions KPIs */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <KpiCard
               title="Qualified Sessions"
@@ -195,7 +204,7 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
             />
           </div>
 
-          {/* 1. Customer Engagement */}
+          {/* 1. Product Engagement */}
           {(mode === 'overview' || mode === 'visit-trends') && (
             <div className="space-y-6">
               <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl px-4 py-3 flex items-start gap-2.5 text-[12px] text-[#172033]">
@@ -282,7 +291,7 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
 
                 <ChartCard
                   title="Colour Preferences"
-                  subtitle="Share of customer interactions by garment colour"
+                  subtitle="Share of product interaction sessions by garment colour"
                   exportLabels={topColors.map((c) => c.label)}
                   exportDatasets={[{ label: 'Sessions', data: topColors.map((c) => c.sessions) }]}
                 >
@@ -325,8 +334,8 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
               {biData && (
                 <ChartCard
-                  title={`Hourly Browsing Rhythm (${biData.timezone?.shortLabel || 'Boutique Time'})`}
-                  subtitle="When customers interact with garments in boutique local time"
+                  title={`Hourly Garment Activity Rhythm (${biData.timezone?.shortLabel || 'Boutique Time'})`}
+                  subtitle="When garments experience interaction activity in store local time"
                   exportLabels={(biData.peakHours || []).map((h) => h.label)}
                   exportDatasets={[{ label: 'Sessions', data: (biData.peakHours || []).map((h) => h.sessions) }]}
                 >
@@ -357,7 +366,7 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
             </div>
           )}
 
-          {/* 7. Customer Journey Analysis */}
+          {/* 7. Product Journey Analysis */}
           {mode === 'funnel' && (
             <div className="space-y-6">
               <Card
@@ -465,17 +474,38 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
                 }}
                 onRowClick={(s) => setSelectedSession(s)}
                 toolbarExtra={
-                  <select
-                    aria-label="Filter by engagement level"
-                    value={classification}
-                    onChange={(e) => setClassification(e.target.value)}
-                    className="h-9 px-3 text-[12px] font-medium bg-white border border-[#E2E8F0] rounded-lg text-[#172033] hover:border-[#2563EB] focus:outline-none focus:border-[#2563EB] transition-colors"
-                  >
-                    <option value="">All Levels</option>
-                    <option value="short">Short</option>
-                    <option value="medium">Medium</option>
-                    <option value="long">Long</option>
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Filter by outcome"
+                      value={outcome}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setOutcome(val);
+                        const next = new URLSearchParams(searchParams);
+                        if (val) next.set('outcome', val);
+                        else next.delete('outcome');
+                        setSearchParams(next, { replace: true });
+                      }}
+                      className="h-9 px-3 text-[12px] font-medium bg-white border border-[#E2E8F0] rounded-lg text-[#172033] hover:border-[#2563EB] focus:outline-none focus:border-[#2563EB] transition-colors"
+                    >
+                      <option value="">All Outcomes</option>
+                      <option value="SOLD">SOLD (POS Confirmed)</option>
+                      <option value="TRIED">TRIED (Fitting Room)</option>
+                      <option value="RETURNED">RETURNED (Back to Rack)</option>
+                      <option value="UNCLASSIFIED">UNCLASSIFIED</option>
+                    </select>
+                    <select
+                      aria-label="Filter by engagement level"
+                      value={classification}
+                      onChange={(e) => setClassification(e.target.value)}
+                      className="h-9 px-3 text-[12px] font-medium bg-white border border-[#E2E8F0] rounded-lg text-[#172033] hover:border-[#2563EB] focus:outline-none focus:border-[#2563EB] transition-colors"
+                    >
+                      <option value="">All Levels</option>
+                      <option value="short">Short</option>
+                      <option value="medium">Medium</option>
+                      <option value="long">Long</option>
+                    </select>
+                  </div>
                 }
                 columns={[
                   { key: 'session_code', label: 'Session ID', render: (s) => <span className="font-mono text-[12px] font-semibold text-[#2563EB]">{s.session_code}</span> },
@@ -514,7 +544,8 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
                   },
                   { key: 'duration_sec', label: 'Duration', align: 'right', sortable: true, render: (s) => `${s.duration_sec}s` },
                   { key: 'detection_count', label: 'Reads', align: 'right', sortable: true },
-                  { key: 'classification', label: 'Engagement', render: (s) => <StatusBadge status={s.classification} /> },
+                  { key: 'outcome', label: 'Outcome', render: (s) => <StatusBadge status={(s.outcome || 'UNCLASSIFIED').toLowerCase()} label={s.outcome || 'UNCLASSIFIED'} /> },
+                  { key: 'classification', label: 'Depth', render: (s) => <StatusBadge status={s.classification} /> },
                   { key: 'first_detected_at', label: 'Started (UTC)', sortable: true, render: (s) => <span className="text-[12px] text-[#64748B]">{s.first_detected_at?.slice(0, 19).replace('T', ' ')}</span> },
                 ]}
               />
@@ -564,8 +595,12 @@ export default function InteractionAnalyticsPage({ mode = 'overview' }) {
                 ['Prior Zone', selectedSession.previous_zone_name || 'None'],
                 ['Reader', `${selectedSession.reader_code || '-'} (${selectedSession.reader_name || ''})`],
                 ['Average RSSI', selectedSession.avg_rssi !== null ? `${selectedSession.avg_rssi} dBm` : '-'],
+                ['Outcome', `${selectedSession.outcome || 'UNCLASSIFIED'} — ${selectedSession.outcome_reason || ''}`],
+                ['Pipeline Source', selectedSession.pipeline === 'physical' ? 'PHYSICAL_SKANIXA' : 'SIMULATED'],
                 ['First Detected', selectedSession.first_detected_at],
-                ['Last Detected', selectedSession.last_detected_at],
+                ['Last Successful Read', selectedSession.last_successful_detection_at || selectedSession.last_detected_at],
+                ['Inferred Signal Loss', selectedSession.inferred_signal_loss_start_at || 'None'],
+                ['Signal Loss Confirmed', selectedSession.signal_loss_confirmed_at || 'None'],
               ].map(([k, v]) => (
                 <div key={k} className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
                   <span className="text-[11px] text-[#64748B] block">{k}</span>

@@ -14,6 +14,9 @@ const productSchema = z.object({
   store_id: z.coerce.number().int().positive().nullable().optional(),
   default_zone_id: z.coerce.number().int().positive().nullable().optional(),
   subcategory: z.string().trim().max(80).optional(),
+  garment_type: z.string().trim().max(80).optional(),
+  style: z.string().trim().max(80).optional(),
+  barcode: z.string().trim().max(64).nullable().optional(),
   brand: z.string().trim().max(80).optional(),
   material: z.string().trim().max(120).optional(),
   available_sizes: z.string().trim().max(120).optional(),
@@ -124,7 +127,10 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
       }
     }
 
-    const subcategory = (data.subcategory ?? data.dress_type ?? existing?.subcategory ?? existing?.dress_type ?? categoryRow?.name ?? 'Fashion Item').trim();
+    const subcategory = (data.garment_type ?? data.subcategory ?? data.dress_type ?? existing?.garment_type ?? existing?.subcategory ?? existing?.dress_type ?? categoryRow?.name ?? 'Fashion Item').trim();
+    const garmentType = subcategory;
+    const style = (data.style ?? existing?.style ?? 'Contemporary').trim();
+    const barcode = data.barcode !== undefined ? (data.barcode ? data.barcode.trim() : null) : (existing?.barcode ?? null);
     const size = (data.size ?? data.dress_size ?? existing?.size ?? existing?.dress_size ?? 'M').trim();
     const color = (data.color ?? data.dress_color ?? existing?.color ?? existing?.dress_color ?? 'Classic Navy').trim();
     const availableSizes = (data.available_sizes ?? existing?.available_sizes ?? size ?? 'S, M, L, XL').trim();
@@ -135,6 +141,9 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
       department: categoryRow?.department || department,
       categoryId: categoryRow.id,
       subcategory,
+      garmentType,
+      style,
+      barcode,
       size,
       color,
       availableSizes,
@@ -366,12 +375,12 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
     if (search) {
       const q = `%${search}%`;
       clauses.push(`(
-        p.sku LIKE ? OR p.name LIKE ? OR p.subcategory LIKE ? OR p.dress_type LIKE ?
-        OR p.color LIKE ? OR p.dress_color LIKE ? OR p.brand LIKE ? OR p.material LIKE ?
-        OR p.description LIKE ? OR c.name LIKE ?
+        p.sku LIKE ? OR p.name LIKE ? OR p.subcategory LIKE ? OR p.garment_type LIKE ? OR p.style LIKE ?
+        OR p.barcode LIKE ? OR p.dress_type LIKE ? OR p.color LIKE ? OR p.dress_color LIKE ?
+        OR p.brand LIKE ? OR p.material LIKE ? OR p.description LIKE ? OR c.name LIKE ?
         OR EXISTS (SELECT 1 FROM rfid_tags t WHERE t.product_id = p.id AND t.epc LIKE ?)
       )`);
-      params.push(q, q, q, q, q, q, q, q, q, q, q);
+      params.push(q, q, q, q, q, q, q, q, q, q, q, q, q, q);
     }
 
     const items = db.prepare(`
@@ -603,11 +612,11 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
       const info = db.prepare(`
         INSERT INTO products (
           sku, name, department, category_id, store_id, default_zone_id,
-          subcategory, brand, material, available_sizes, size, color,
+          subcategory, garment_type, style, barcode, brand, material, available_sizes, size, color,
           dress_type, dress_size, dress_color,
           unit_price, currency, stock_status, image_url, description, is_active
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         data.sku,
         data.name,
@@ -616,6 +625,9 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
         data.store_id ?? null,
         data.default_zone_id ?? null,
         resolved.subcategory,
+        resolved.garmentType,
+        resolved.style,
+        resolved.barcode || `890${Date.now().toString().slice(-10)}`,
         resolved.brand,
         resolved.material,
         resolved.availableSizes,
@@ -697,6 +709,9 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
             store_id = ?,
             default_zone_id = ?,
             subcategory = ?,
+            garment_type = ?,
+            style = ?,
+            barcode = COALESCE(?, barcode),
             brand = ?,
             material = ?,
             available_sizes = ?,
@@ -719,6 +734,9 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
         data.store_id !== undefined ? data.store_id : existing.store_id,
         data.default_zone_id !== undefined ? data.default_zone_id : existing.default_zone_id,
         resolved.subcategory,
+        resolved.garmentType,
+        resolved.style,
+        resolved.barcode,
         resolved.brand,
         resolved.material,
         resolved.availableSizes,
@@ -760,9 +778,32 @@ export function createProductStoreRoutes({ db, config, authMiddleware }) {
     }
   });
 
+  function isSupportedImageSignature(filePath) {
+    try {
+      const fd = fs.openSync(filePath, 'r');
+      const buf = Buffer.alloc(12);
+      const bytesRead = fs.readSync(fd, buf, 0, 12, 0);
+      fs.closeSync(fd);
+      if (bytesRead < 4) return false;
+      const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      const isWebp =
+        bytesRead >= 12 &&
+        buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buf.subarray(8, 12).toString('ascii') === 'WEBP';
+      return isPng || isJpeg || isWebp;
+    } catch {
+      return false;
+    }
+  }
+
   router.post('/products/:id/image', authenticate, verifyCsrf, requirePermission('products.manage'), upload.single('image'), (req, res) => {
     const id = Number(req.params.id);
     if (!req.file) return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Image file is required.' });
+    if (!isSupportedImageSignature(req.file.path)) {
+      try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+      return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'Uploaded file signature is not a valid PNG, JPEG, or WEBP image.' });
+    }
     const imageUrl = `/uploads/${req.file.filename}`;
     db.prepare(`UPDATE products SET image_url = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`).run(imageUrl, id);
     return res.json({ imageUrl });
