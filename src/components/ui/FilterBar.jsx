@@ -43,7 +43,7 @@ export function FilterBar({
     : (catalog.categories || []);
 
   const selectCls =
-    'h-8 px-2.5 text-[12px] font-medium bg-[#F8FAFC] hover:bg-[#EFF6FF] hover:text-[#2563EB] border border-[#E2E8F0] rounded-lg text-[#172033] focus:outline-none focus:border-[#2563EB] transition-colors cursor-pointer';
+    'h-8 max-w-full min-w-0 px-2.5 text-[12px] font-medium bg-[#F8FAFC] hover:bg-[#EFF6FF] hover:text-[#2563EB] border border-[#E2E8F0] rounded-lg text-[#172033] focus:outline-none focus:border-[#2563EB] transition-colors cursor-pointer';
 
   const chips = [];
   if (filters.datePreset !== '30d') {

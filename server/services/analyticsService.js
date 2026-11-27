@@ -1479,9 +1479,28 @@ export function createAnalyticsService(db) {
     const timezone = resolveBoutiqueTimezoneContext(filters);
     const range = resolveDateRange(rawFilters, timezone.primaryTimezone);
     const curW = buildSessionWhere(filters, range.startIso, range.endIso, 's');
+    const evW = buildEventWhere(filters, range.startIso, range.endIso, 'e');
 
-    const totalSessions = db.prepare(`SELECT COUNT(*) AS cnt FROM interaction_sessions s WHERE ${curW.where}`).get(...curW.params).cnt;
+    const aggRow = db.prepare(`
+      SELECT COUNT(*) AS cnt,
+             ROUND(COALESCE(AVG(s.duration_sec), 0), 1) AS avg_duration_sec
+      FROM interaction_sessions s
+      WHERE ${curW.where}
+    `).get(...curW.params);
+    const totalSessions = aggRow?.cnt || 0;
+    const avgDurationSec = aggRow?.avg_duration_sec || 0;
     const activeHours = Math.max(1, range.spanDays * 12);
+
+    const zoneFilterClauses = ['z.deleted_at IS NULL'];
+    const zoneFilterParams = [];
+    if (filters.storeId) {
+      zoneFilterClauses.push('z.store_id = ?');
+      zoneFilterParams.push(filters.storeId);
+    }
+    if (filters.zoneId) {
+      zoneFilterClauses.push('z.id = ?');
+      zoneFilterParams.push(filters.zoneId);
+    }
 
     const zones = db.prepare(`
       SELECT z.*, st.name AS store_name, st.code AS store_code, st.timezone AS store_timezone,
@@ -1498,11 +1517,10 @@ export function createAnalyticsService(db) {
       FROM store_zones z
       JOIN stores st ON st.id = z.store_id
       LEFT JOIN interaction_sessions s ON s.store_zone_id = z.id AND (${curW.where})
-      WHERE z.deleted_at IS NULL
-        ${filters.storeId ? 'AND z.store_id = ?' : ''}
+      WHERE ${zoneFilterClauses.join(' AND ')}
       GROUP BY z.id
-      ORDER BY sessions DESC, z.name ASC
-    `).all(...curW.params, ...(filters.storeId ? [filters.storeId] : []));
+      ORDER BY sessions DESC, z.code ASC, z.name ASC
+    `).all(...curW.params, ...zoneFilterParams);
 
     const maxSessions = Math.max(1, ...zones.map((z) => z.sessions));
     const zoneSessionRows = db.prepare(`
@@ -1554,17 +1572,49 @@ export function createAnalyticsService(db) {
       };
     });
 
-    const transitions = db.prepare(`
-      SELECT pz.name AS from_zone, z.name AS to_zone, st.name AS store_name, COUNT(*) AS transition_count
+    function classifyDirection(fromType, toType, fromName, toName) {
+      const fn = `${fromType || ''} ${fromName || ''}`.toLowerCase();
+      const tn = `${toType || ''} ${toName || ''}`.toLowerCase();
+      const fromIsFit = fn.includes('fitting');
+      const toIsFit = tn.includes('fitting');
+      const toIsBill = tn.includes('checkout') || tn.includes('billing') || tn.includes('sales');
+      const fromIsBill = fn.includes('checkout') || fn.includes('billing') || fn.includes('sales');
+      if (toIsBill && !fromIsBill) return 'To Billing';
+      if (!fromIsFit && toIsFit) return 'Display -> Fitting';
+      if (fromIsFit && !toIsFit) return 'Fitting -> Display';
+      return 'Cross-Zone';
+    }
+
+    const rawTransitions = db.prepare(`
+      SELECT s.store_id,
+             st.name AS store_name,
+             st.code AS store_code,
+             s.previous_zone_id AS from_zone_id,
+             pz.code AS from_code,
+             pz.name AS from_zone,
+             pz.zone_type AS from_zone_type,
+             s.store_zone_id AS to_zone_id,
+             z.code AS to_code,
+             z.name AS to_zone,
+             z.zone_type AS to_zone_type,
+             COUNT(*) AS transition_count
       FROM interaction_sessions s
       JOIN store_zones pz ON pz.id = s.previous_zone_id
       JOIN store_zones z ON z.id = s.store_zone_id
       JOIN stores st ON st.id = s.store_id
       WHERE ${curW.where} AND s.previous_zone_id IS NOT NULL
-      GROUP BY s.previous_zone_id, s.store_zone_id
+      GROUP BY s.store_id, s.previous_zone_id, s.store_zone_id
       ORDER BY transition_count DESC
-      LIMIT 20
+      LIMIT 200
     `).all(...curW.params);
+
+    const transitions = rawTransitions.map((t) => ({
+      ...t,
+      id: `${t.store_id}-${t.from_zone_id}-${t.to_zone_id}`,
+      direction: classifyDirection(t.from_zone_type, t.to_zone_type, t.from_zone, t.to_zone),
+    }));
+
+    const movementEvents = rawTransitions.reduce((acc, r) => acc + Number(r.transition_count || 0), 0);
 
     const movementTrend = db.prepare(`
       SELECT substr(s.first_detected_at, 1, 10) AS date, COUNT(*) AS transitions
@@ -1574,10 +1624,160 @@ export function createAnalyticsService(db) {
       ORDER BY date ASC
     `).all(...curW.params);
 
+    const storeDailyTrends = db.prepare(`
+      SELECT s.store_id,
+             substr(s.first_detected_at, 1, 10) AS date,
+             COUNT(*) AS sessions,
+             SUM(CASE WHEN s.previous_zone_id IS NOT NULL THEN 1 ELSE 0 END) AS transitions,
+             ROUND(COALESCE(AVG(s.duration_sec), 0), 1) AS avg_duration_sec
+      FROM interaction_sessions s
+      WHERE ${curW.where}
+      GROUP BY s.store_id, date
+      ORDER BY date ASC
+    `).all(...curW.params);
+
+    const storeWhere = ['st.deleted_at IS NULL'];
+    const storeParams = [];
+    if (filters.storeId) {
+      storeWhere.push('st.id = ?');
+      storeParams.push(filters.storeId);
+    }
+
+    const baseStores = db.prepare(`
+      SELECT st.*,
+             (SELECT COUNT(*) FROM store_zones z WHERE z.store_id = st.id AND z.deleted_at IS NULL) AS zone_count,
+             (
+               SELECT COUNT(DISTINCT r.id)
+               FROM rfid_readers r
+               LEFT JOIN reader_zone_assignments rza ON rza.reader_id = r.id AND rza.is_active = 1
+               LEFT JOIN store_zones rz_z ON rz_z.id = COALESCE(rza.store_zone_id, r.store_zone_id)
+               WHERE r.deleted_at IS NULL AND r.is_active = 1
+                 AND (r.store_id = st.id OR rz_z.store_id = st.id)
+             ) AS reader_count,
+             (
+               SELECT COUNT(DISTINCT r.id)
+               FROM rfid_readers r
+               LEFT JOIN reader_zone_assignments rza ON rza.reader_id = r.id AND rza.is_active = 1
+               LEFT JOIN store_zones rz_z ON rz_z.id = COALESCE(rza.store_zone_id, r.store_zone_id)
+               WHERE r.deleted_at IS NULL AND r.is_active = 1
+                 AND r.status IN ('online', 'simulated')
+                 AND (r.store_id = st.id OR rz_z.store_id = st.id)
+             ) AS active_reader_count,
+             (
+               SELECT COUNT(DISTINCT p.id)
+               FROM products p
+               WHERE p.store_id = st.id AND p.deleted_at IS NULL AND p.is_active = 1
+                 AND (${filters.department ? 'p.department = ?' : '1=1'})
+             ) AS tagged_products
+      FROM stores st
+      WHERE ${storeWhere.join(' AND ')}
+      ORDER BY st.id ASC
+    `).all(...(filters.department ? [filters.department] : []), ...storeParams);
+
+    const storeSessionAgg = db.prepare(`
+      SELECT s.store_id,
+             COUNT(*) AS sessions,
+             ROUND(COALESCE(AVG(s.duration_sec), 0), 1) AS avg_duration_sec,
+             SUM(CASE WHEN s.previous_zone_id IS NOT NULL THEN 1 ELSE 0 END) AS movement_events
+      FROM interaction_sessions s
+      WHERE ${curW.where}
+      GROUP BY s.store_id
+    `).all(...curW.params);
+    const storeAggMap = new Map(storeSessionAgg.map((r) => [r.store_id, r]));
+
+    const stores = baseStores.map((st) => {
+      const agg = storeAggMap.get(st.id) || { sessions: 0, avg_duration_sec: 0, movement_events: 0 };
+      const activityStatus = !st.is_active
+        ? 'inactive'
+        : agg.sessions > 0 || st.active_reader_count > 0
+          ? 'active'
+          : 'idle';
+      return {
+        id: st.id,
+        code: st.code,
+        name: st.name,
+        city: st.city,
+        country: st.country,
+        timezone: st.timezone,
+        floor_area_sqm: st.floor_area_sqm,
+        is_active: st.is_active,
+        zone_count: st.zone_count,
+        reader_count: st.reader_count,
+        active_reader_count: st.active_reader_count,
+        tagged_products: st.tagged_products,
+        sessions: agg.sessions,
+        avg_duration_sec: agg.avg_duration_sec,
+        movement_events: agg.movement_events,
+        activity_status: activityStatus,
+      };
+    });
+
+    const taggedGarments = stores.reduce((acc, s) => acc + Number(s.tagged_products || 0), 0);
+
+    const readerWhere = ['r.deleted_at IS NULL', 'r.is_active = 1'];
+    const readerParams = [];
+    if (filters.storeId) {
+      readerWhere.push('(r.store_id = ? OR rz_z.store_id = ?)');
+      readerParams.push(filters.storeId, filters.storeId);
+    }
+    if (filters.readerId) {
+      readerWhere.push('r.id = ?');
+      readerParams.push(filters.readerId);
+    }
+    if (filters.dataSource === 'live') {
+      readerWhere.push("r.pipeline = 'physical'");
+    } else if (filters.dataSource === 'simulated') {
+      readerWhere.push("r.pipeline = 'synthetic'");
+    }
+
+    const storeReaders = db.prepare(`
+      SELECT r.id, r.reader_code, r.name, r.status, r.pipeline, r.is_live_hardware,
+             GROUP_CONCAT(DISTINCT COALESCE(rz_z.store_id, r.store_id)) AS assigned_store_ids,
+             GROUP_CONCAT(DISTINCT (rz_z.code || ' · ' || rz_z.name)) AS assigned_zones
+      FROM rfid_readers r
+      LEFT JOIN reader_zone_assignments rza ON rza.reader_id = r.id AND rza.is_active = 1
+      LEFT JOIN store_zones rz_z ON rz_z.id = COALESCE(rza.store_zone_id, r.store_zone_id)
+      WHERE ${readerWhere.join(' AND ')}
+      GROUP BY r.id
+      ORDER BY r.reader_code ASC
+    `).all(...readerParams);
+
+    const totalReaders = storeReaders.length;
+    const activeReaders = storeReaders.filter((r) => r.status === 'online' || r.status === 'simulated').length;
+
+    const recentActivity = db.prepare(`
+      SELECT e.id, e.event_timestamp, e.tag_epc, e.store_id, e.pipeline, e.is_simulated,
+             st.name AS store_name, st.code AS store_code,
+             z.name AS zone_name, z.code AS zone_code,
+             r.reader_code,
+             p.name AS product_name, p.sku
+      FROM rfid_events e
+      JOIN stores st ON st.id = e.store_id
+      LEFT JOIN store_zones z ON z.id = e.store_zone_id
+      LEFT JOIN rfid_readers r ON r.id = e.rfid_reader_id
+      LEFT JOIN products p ON p.id = e.product_id
+      WHERE ${evW.where}
+      ORDER BY e.event_timestamp DESC
+      LIMIT 40
+    `).all(...evW.params);
+
     return {
       range,
       timezone,
       totalSessions,
+      summary: {
+        totalStores: stores.length,
+        taggedGarments,
+        qualifiedInteractions: totalSessions,
+        avgDurationSec,
+        activeReaders,
+        totalReaders,
+        movementEvents,
+      },
+      stores,
+      storeReaders,
+      storeDailyTrends,
+      recentActivity,
       layoutNote: 'Logical simulation zones (Z01–Z06) scaled by garment interaction sessions; not confirmed physical reader coverage.',
       zones: enrichedZones,
       transitions,

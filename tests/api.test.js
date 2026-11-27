@@ -343,6 +343,19 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
     assert.equal(zoneRes.status, 200);
     const zoneBody = await zoneRes.json();
     assert.ok(zoneBody.zones.length >= 8);
+    assert.ok(zoneBody.summary && typeof zoneBody.summary.totalStores === 'number');
+    assert.ok(Array.isArray(zoneBody.stores) && zoneBody.stores.length >= 2);
+    assert.ok(Array.isArray(zoneBody.storeReaders));
+    assert.ok(Array.isArray(zoneBody.storeDailyTrends));
+    assert.ok(Array.isArray(zoneBody.recentActivity));
+    assert.equal(
+      zoneBody.summary.qualifiedInteractions,
+      zoneBody.stores.reduce((acc, s) => acc + Number(s.sessions || 0), 0),
+      'Summary qualified interactions must equal sum of store sessions'
+    );
+    if (zoneBody.transitions.length > 0) {
+      assert.ok(zoneBody.transitions[0].direction, 'Transitions must classify movement direction');
+    }
   });
 
   await t.test('Reports export generates valid CSV, Excel (.xlsx), and PDF files and logs audit trail', async () => {
