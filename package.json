@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24.0.0"
+    "node": "24.x"
   },
   "description": "Enterprise RFID-Based Product Interaction Analytics System",
   "scripts": {
