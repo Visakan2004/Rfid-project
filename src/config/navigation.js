@@ -104,6 +104,7 @@ export const SECTION_TABS = {
   ],
   store_analytics: [
     { label: 'Store Overview', path: '/stores/overview', perm: 'stores.view' },
+    { label: '3D Digital Twin', path: '/stores/digital-twin', perm: 'stores.view' },
     { label: 'Zone Activity', path: '/stores/zone-performance', perm: 'stores.view' },
     { label: 'Product Movement', path: '/stores/movement', perm: 'stores.view' },
     { label: 'Zone Heatmap', path: '/stores/heatmap', perm: 'stores.view' },
@@ -209,6 +210,7 @@ const ROUTE_META = {
   '/products/colours': { group: 'Product Management', page: 'Sizes & Colours' },
 
   '/stores/overview': { group: 'Store Analytics', page: 'Store Overview' },
+  '/stores/digital-twin': { group: 'Store Analytics', page: '3D Digital Twin' },
   '/stores/zones': { group: 'Store Analytics', page: 'Store Zones' },
   '/stores/zone-performance': { group: 'Store Analytics', page: 'Zone Activity' },
   '/stores/heatmap': { group: 'Store Analytics', page: 'Zone Heatmap' },

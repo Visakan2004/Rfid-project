@@ -15,6 +15,7 @@ const RfidManagementPage = lazy(() => import('./pages/RfidManagementPage.jsx'));
 const InteractionAnalyticsPage = lazy(() => import('./pages/InteractionAnalyticsPage.jsx'));
 const ProductIntelligencePage = lazy(() => import('./pages/ProductIntelligencePage.jsx'));
 const StoreIntelligencePage = lazy(() => import('./pages/StoreIntelligencePage.jsx'));
+const StoreDigitalTwinPage = lazy(() => import('./pages/StoreDigitalTwinPage.jsx'));
 const BusinessIntelligencePage = lazy(() => import('./pages/BusinessIntelligencePage.jsx'));
 const DepartmentAnalyticsPage = lazy(() => import('./pages/DepartmentAnalyticsPage.jsx'));
 const OverheadRfidIntelligencePage = lazy(() => import('./pages/OverheadRfidIntelligencePage.jsx'));
@@ -126,6 +127,7 @@ export default function App() {
               <Route path="/bi/comparative" element={<ProtectedShell perm="analytics.view"><BusinessIntelligencePage mode="comparative" /></ProtectedShell>} />
 
               <Route path="/stores/overview" element={<ProtectedShell perm="stores.view"><StoreIntelligencePage mode="overview" /></ProtectedShell>} />
+              <Route path="/stores/digital-twin" element={<ProtectedShell perm="stores.view"><StoreDigitalTwinPage /></ProtectedShell>} />
               <Route path="/stores/zones" element={<ProtectedShell perm="stores.view"><StoreIntelligencePage mode="zones" /></ProtectedShell>} />
               <Route path="/stores/zone-performance" element={<ProtectedShell perm="stores.view"><StoreIntelligencePage mode="zone-performance" /></ProtectedShell>} />
               <Route path="/stores/heatmap" element={<ProtectedShell perm="stores.view"><StoreIntelligencePage mode="heatmap" /></ProtectedShell>} />

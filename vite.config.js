@@ -29,6 +29,7 @@ export default defineConfig({
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
           'vendor-charts': ['chart.js', 'react-chartjs-2'],
+          'vendor-three': ['three'],
           'vendor-motion': ['framer-motion'],
           'vendor-icons': ['lucide-react'],
         },

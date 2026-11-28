@@ -34,6 +34,11 @@ export function createAnalyticsRoutes({ db, authMiddleware, analyticsService, ov
     res.json(data);
   });
 
+  router.get('/digital-twin', authenticate, requirePermission('stores.view'), (req, res) => {
+    const data = analyticsService.getDigitalTwinState(req.query, req.auth.user);
+    res.json(data);
+  });
+
   router.get('/business-intelligence', authenticate, requirePermission('analytics.view'), (req, res) => {
     const data = analyticsService.getBusinessIntelligence(req.query, req.auth.user);
     res.json(data);

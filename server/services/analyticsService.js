@@ -1919,6 +1919,185 @@ export function createAnalyticsService(db) {
     };
   }
 
+  function getDigitalTwinState(rawFilters = {}, authUser = null) {
+    const baseFilters = applyUserStoreScope(rawFilters, authUser);
+    const allStores = db.prepare(`
+      SELECT id, code, name, city, country, timezone, floor_area_sqm, is_active
+      FROM stores
+      WHERE deleted_at IS NULL
+      ORDER BY id ASC
+    `).all();
+
+    const activeStore =
+      allStores.find((s) => String(s.id) === String(baseFilters.storeId)) || allStores[0] || null;
+
+    if (!activeStore) {
+      return { store: null, stores: [], summary: {}, zones: [], readers: [], garmentNodes: [], movementArcs: [], recentEvents: [] };
+    }
+
+    const scopedFilters = {
+      ...baseFilters,
+      storeId: activeStore.id,
+    };
+    const timezone = resolveBoutiqueTimezoneContext(scopedFilters);
+    const range = resolveDateRange(rawFilters, timezone.primaryTimezone);
+    const curW = buildSessionWhere(scopedFilters, range.startIso, range.endIso, 's');
+    const evW = buildEventWhere(scopedFilters, range.startIso, range.endIso, 'e');
+
+    const zoneRows = db.prepare(`
+      SELECT z.id, z.code, z.name, z.zone_type, z.description, z.layout_x, z.layout_y, z.layout_w, z.layout_h,
+             COUNT(s.id) AS sessions,
+             COALESCE(SUM(s.detection_count), 0) AS detections,
+             ROUND(COALESCE(AVG(s.duration_sec), 0), 1) AS avg_duration_sec,
+             COUNT(DISTINCT s.rfid_tag_id) AS active_tags,
+             SUM(CASE WHEN s.outcome = 'SOLD' THEN 1 ELSE 0 END) AS sold_count,
+             SUM(CASE WHEN s.outcome = 'TRIED' THEN 1 ELSE 0 END) AS tried_count,
+             SUM(CASE WHEN s.outcome = 'RETURNED' THEN 1 ELSE 0 END) AS returned_count,
+             SUM(CASE WHEN s.outcome = 'UNCLASSIFIED' THEN 1 ELSE 0 END) AS unclassified_count
+      FROM store_zones z
+      LEFT JOIN interaction_sessions s ON s.store_zone_id = z.id AND (${curW.where})
+      WHERE z.deleted_at IS NULL AND z.store_id = ?
+      GROUP BY z.id
+      ORDER BY z.code ASC, z.id ASC
+    `).all(...curW.params, activeStore.id);
+
+    const totalSessions = zoneRows.reduce((acc, z) => acc + Number(z.sessions || 0), 0);
+    const maxSessions = Math.max(1, ...zoneRows.map((z) => Number(z.sessions || 0)));
+
+    // Keep core logical zones (Z01-Z06) plus any zones that have active sessions or assigned readers
+    const zonesWithReaders = zoneRows.map((z) => {
+      const readers = db.prepare(`
+        SELECT DISTINCT r.id, r.reader_code, r.name, r.status, r.pipeline, r.is_live_hardware
+        FROM rfid_readers r
+        LEFT JOIN reader_zone_assignments rza ON rza.reader_id = r.id AND rza.is_active = 1
+        WHERE (r.store_zone_id = ? OR rza.store_zone_id = ?) AND r.deleted_at IS NULL AND r.is_active = 1
+        ORDER BY r.reader_code ASC
+      `).all(z.id, z.id);
+      return {
+        ...z,
+        readers,
+        engagementSharePct: totalSessions > 0 ? Number(((z.sessions / totalSessions) * 100).toFixed(1)) : 0,
+        intensityRatio: Number((Number(z.sessions || 0) / maxSessions).toFixed(2)),
+      };
+    });
+
+    const logicalOrActiveZones = zonesWithReaders.filter(
+      (z) => /^Z0[1-6]$/i.test(z.code) || z.sessions > 0 || z.readers.length > 0
+    );
+
+    const readerWhere = ['r.deleted_at IS NULL', 'r.is_active = 1', '(r.store_id = ? OR rz_z.store_id = ?)'];
+    const readerParams = [activeStore.id, activeStore.id];
+    if (scopedFilters.dataSource === 'live') readerWhere.push("r.pipeline = 'physical'");
+    else if (scopedFilters.dataSource === 'simulated') readerWhere.push("r.pipeline = 'synthetic'");
+
+    const readers = db.prepare(`
+      SELECT r.id, r.reader_code, r.name, r.status, r.pipeline, r.is_live_hardware, r.last_heartbeat_at,
+             GROUP_CONCAT(DISTINCT rz_z.code) AS assigned_zone_codes,
+             GROUP_CONCAT(DISTINCT rz_z.name) AS assigned_zone_names
+      FROM rfid_readers r
+      LEFT JOIN reader_zone_assignments rza ON rza.reader_id = r.id AND rza.is_active = 1
+      LEFT JOIN store_zones rz_z ON rz_z.id = COALESCE(rza.store_zone_id, r.store_zone_id)
+      WHERE ${readerWhere.join(' AND ')}
+      GROUP BY r.id
+      ORDER BY r.reader_code ASC
+    `).all(...readerParams);
+
+    const garmentNodes = db.prepare(`
+      SELECT s.id AS session_id, s.session_code, s.product_id, s.duration_sec, s.detection_count,
+             s.classification, s.outcome, s.pipeline, s.last_detected_at,
+             p.sku, p.name,
+             COALESCE(NULLIF(p.department, ''), c.department, 'women') AS department,
+             COALESCE(p.size, p.dress_size) AS size,
+             COALESCE(p.color, p.dress_color) AS color,
+             t.epc,
+             z.id AS zone_id, z.code AS zone_code, z.name AS zone_name,
+             pz.code AS previous_zone_code
+      FROM interaction_sessions s
+      JOIN products p ON p.id = s.product_id
+      JOIN product_categories c ON c.id = p.category_id
+      LEFT JOIN rfid_tags t ON t.id = s.rfid_tag_id
+      LEFT JOIN store_zones z ON z.id = s.store_zone_id
+      LEFT JOIN store_zones pz ON pz.id = s.previous_zone_id
+      WHERE ${curW.where}
+      ORDER BY s.last_detected_at DESC
+      LIMIT 36
+    `).all(...curW.params);
+
+    const movementArcs = db.prepare(`
+      SELECT pz.code AS from_code, pz.name AS from_zone,
+             z.code AS to_code, z.name AS to_zone,
+             COUNT(*) AS transition_count
+      FROM interaction_sessions s
+      JOIN store_zones pz ON pz.id = s.previous_zone_id
+      JOIN store_zones z ON z.id = s.store_zone_id
+      WHERE ${curW.where} AND s.previous_zone_id IS NOT NULL AND pz.code != z.code
+      GROUP BY pz.code, z.code
+      ORDER BY transition_count DESC
+      LIMIT 12
+    `).all(...curW.params);
+
+    const recentEvents = db.prepare(`
+      SELECT e.id, e.event_uid, e.event_timestamp, e.tag_epc, e.rssi, e.status, e.pipeline, e.is_simulated,
+             z.code AS zone_code, z.name AS zone_name,
+             r.reader_code,
+             p.name AS product_name, p.sku
+      FROM rfid_events e
+      LEFT JOIN store_zones z ON z.id = e.store_zone_id
+      LEFT JOIN rfid_readers r ON r.id = e.rfid_reader_id
+      LEFT JOIN products p ON p.id = e.product_id
+      WHERE ${evW.where}
+      ORDER BY e.event_timestamp DESC
+      LIMIT 25
+    `).all(...evW.params);
+
+    const sigLossOpen = db.prepare(`
+      SELECT COUNT(*) AS cnt
+      FROM signal_loss_events
+      WHERE store_id = ? AND status IN ('inferred', 'confirmed')
+        ${scopedFilters.dataSource === 'live' ? "AND pipeline = 'physical'" : scopedFilters.dataSource === 'simulated' ? "AND pipeline = 'synthetic'" : ''}
+    `).get(activeStore.id).cnt;
+
+    const taggedCount = db.prepare(`
+      SELECT COUNT(DISTINCT p.id) AS cnt
+      FROM products p
+      WHERE p.store_id = ? AND p.deleted_at IS NULL AND p.is_active = 1
+    `).get(activeStore.id).cnt;
+
+    const latestSimRun = db.prepare(`
+      SELECT id, run_code, status, scenario, events_processed, progress_pct, is_baseline
+      FROM simulation_runs
+      ORDER BY id DESC
+      LIMIT 1
+    `).get() || null;
+
+    const summary = {
+      taggedGarments: taggedCount,
+      qualifiedSessions: totalSessions,
+      activeReaders: readers.filter((r) => r.status === 'online' || r.status === 'simulated').length,
+      totalReaders: readers.length,
+      soldCount: zonesWithReaders.reduce((acc, z) => acc + Number(z.sold_count || 0), 0),
+      triedCount: zonesWithReaders.reduce((acc, z) => acc + Number(z.tried_count || 0), 0),
+      returnedCount: zonesWithReaders.reduce((acc, z) => acc + Number(z.returned_count || 0), 0),
+      unclassifiedCount: zonesWithReaders.reduce((acc, z) => acc + Number(z.unclassified_count || 0), 0),
+      signalLossOpenCount: sigLossOpen,
+      inferredTransitions: movementArcs.reduce((acc, a) => acc + Number(a.transition_count || 0), 0),
+    };
+
+    return {
+      range,
+      timezone,
+      store: activeStore,
+      stores: allStores,
+      summary,
+      zones: logicalOrActiveZones,
+      readers,
+      garmentNodes,
+      movementArcs,
+      recentEvents,
+      simulationRun: latestSimRun,
+    };
+  }
+
   return {
     applyUserStoreScope,
     getExecutiveDashboard,
@@ -1927,5 +2106,6 @@ export function createAnalyticsService(db) {
     getProductIntelligence,
     getStoreZoneIntelligence,
     getBusinessIntelligence,
+    getDigitalTwinState,
   };
 }

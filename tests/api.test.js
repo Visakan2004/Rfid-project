@@ -364,6 +364,18 @@ test('Backend API, RFID Sessionization, Analytics, RBAC & Reports Suite', async 
       headers: { Cookie: cookieHeader(analyst.jar) },
     });
     assert.equal(missingDetail.status, 404);
+
+    // 3D Store Digital Twin state
+    const twinRes = await fetch(`${ctx.baseUrl}/api/analytics/digital-twin?datePreset=30d`, {
+      headers: { Cookie: cookieHeader(analyst.jar) },
+    });
+    assert.equal(twinRes.status, 200);
+    const twinBody = await twinRes.json();
+    assert.ok(twinBody.store && twinBody.store.id);
+    assert.ok(Array.isArray(twinBody.zones) && twinBody.zones.length >= 6);
+    assert.ok(Array.isArray(twinBody.readers));
+    assert.ok(Array.isArray(twinBody.garmentNodes));
+    assert.ok(Array.isArray(twinBody.movementArcs));
     assert.ok(zoneBody.summary && typeof zoneBody.summary.totalStores === 'number');
     assert.ok(Array.isArray(zoneBody.stores) && zoneBody.stores.length >= 2);
     assert.ok(Array.isArray(zoneBody.storeReaders));
